@@ -13,6 +13,8 @@ with sync_playwright() as p:
         page=browser.new_page()
         def intercept(route):
             name=route.request.url.split('/')[-1]
+            if name=='settings.js' and state=='registered':
+                return route.continue_()
             if name=='settings.js':
                 body="export const settings={appCheckKey:'%s'}"%('' if state=='missing' else 'public-test')
             elif name=='firebase-app-check.js' and state=='unavailable':
@@ -22,7 +24,7 @@ with sync_playwright() as p:
                 export const initializeApp=()=>({})
                 export class ReCaptchaEnterpriseProvider { constructor(key){this.key=key} }
                 export function initializeAppCheck(app,config){
-                  if(config.provider.key!=='public-test'||!config.isTokenAutoRefreshEnabled)throw Error()
+                  if(config.provider.key!==window.expectedKey||!config.isTokenAutoRefreshEnabled)throw Error()
                   trace.push('check');return {}
                 }
                 export async function getToken(){return {token:window.result}}
@@ -36,6 +38,11 @@ with sync_playwright() as p:
         page.route(url+'test',lambda r:r.fulfill(content_type='text/html',body='<!doctype html>'))
         page.goto(url+'test')
         result=page.evaluate("""async state=>{
+          window.expectedKey='public-test'
+          if(state==='registered'){
+            window.expectedKey=(await import('/order/settings.js')).settings.appCheckKey
+            if(!/^6L[A-Za-z0-9_-]{38}$/.test(window.expectedKey))throw Error('Missing or malformed site key')
+          }
           window.trace=[];window.result=state==='empty'?'':'sample'
           const check=await import('/order/check.js')
           const values=await Promise.all([1,2].map(()=>check.appHeaders().catch(e=>{if(state==='registered')return String(e);return null})))
