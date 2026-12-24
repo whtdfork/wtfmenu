@@ -1,7 +1,19 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Dedicated cafe-orders database. Only the server uses the Admin SDK.
+    // Listen only to an opaque revision and timestamp. All records stay server-only.
+    function approved() {
+      let member = get(/databases/$(database)/documents/staff/$(request.auth.uid)).data;
+      return member.active == true && member.get('status','active') == 'active'
+        && request.auth.token.email_verified == true
+        && request.auth.token.auth_time > member.get('invalidBefore',0)
+        && request.time < timestamp.value(request.auth.token.auth_time * 1000) + duration.value(12,'h')
+        && ((member.role in ['cook','cashier','display'] && member.email == request.auth.token.email)
+          || (member.role == 'owner' && 'sign_in_second_factor' in request.auth.token.firebase));
+    }
+    match /config/activity {
+      allow get: if database == 'cafe-orders' && request.auth != null && approved();
+    }
     match /{document=**} { allow read, write: if false; }
   }
 }

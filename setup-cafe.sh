@@ -47,7 +47,7 @@ if ! cloud iam service-accounts describe "$account" >/dev/null 2>&1; then
 fi
 # Deliberately grant no production data permissions during the smoke test.
 mkdir source
-for file in index.mjs access.mjs orders.mjs service.mjs event.mjs catalog.mjs verify-app.mjs firestore.mjs package.json package-lock.json; do
+for file in index.mjs alerts.mjs access.mjs orders.mjs service.mjs event.mjs catalog.mjs verify-app.mjs firestore.mjs package.json package-lock.json; do
  cp "staff-service/$file" source/
 done
 step '4/5 Deploying private staging function (several minutes)'

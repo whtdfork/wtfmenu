@@ -120,3 +120,48 @@ test("analytics excludes unrelated client fields and validates event types", () 
     }),
   );
 });
+
+test("staff activity is read-only and requires a current approved shift", async () => {
+  // Rules unit testing uses the default database in this isolated emulator.
+  const rules = readFileSync("firestore.rules", "utf8").replace(
+    "'cafe-orders'",
+    "'(default)'",
+  );
+  const env = await initializeTestEnvironment({
+    projectId: "demo-wdf-signal",
+    firestore: { host: "127.0.0.1", port: 8898, rules },
+  });
+  try {
+    const seed = (active) =>
+      env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, "staff/u"), {
+          active,
+          role: "cook",
+          email: "staff@example.org",
+        });
+        await setDoc(doc(db, "config/activity"), { version: "test" });
+      });
+    await seed(true);
+    const user = (age) =>
+      env
+        .authenticatedContext("u", {
+          email: "staff@example.org",
+          email_verified: true,
+          auth_time: Math.floor(Date.now() / 1000) - age,
+        })
+        .firestore();
+    const db = user(10);
+    await assertSucceeds(getDoc(doc(db, "config/activity")));
+    await assertFails(getDoc(doc(user(43201), "config/activity")));
+    await assertFails(
+      getDoc(doc(env.unauthenticatedContext().firestore(), "config/activity")),
+    );
+    await assertFails(setDoc(doc(db, "config/activity"), { version: "bad" }));
+    await assertFails(getDoc(doc(db, "orders/one")));
+    await seed(false);
+    await assertFails(getDoc(doc(db, "config/activity")));
+  } finally {
+    await env.cleanup();
+  }
+});

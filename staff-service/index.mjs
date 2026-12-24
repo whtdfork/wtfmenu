@@ -1,3 +1,6 @@
+import { onDocumentWritten } from "firebase-functions/v2/firestore";
+import { getMessaging } from "firebase-admin/messaging";
+import { recipients } from "./alerts.mjs";
 import { manage, permitted, requestAccess } from "./access.mjs";
 import { verifiedApp } from "./verify-app.mjs";
 import { eventRecord } from "./event.mjs";
@@ -62,6 +65,18 @@ export const cafe = onRequest(options, async (req, res) => {
     }
     const staff = (await db.doc("staff/" + user.uid).get()).data();
     if (!permitted(user, staff)) return res.sendStatus(403);
+    if (req.body.action === "alerts") {
+      const token = req.body.token;
+      if (
+        token !== null &&
+        (typeof token !== "string" || token.length < 32 || token.length > 4096)
+      )
+        return res.sendStatus(400);
+      await db
+        .doc("staff/" + user.uid)
+        .update({ alert: token ? { token, since: user.auth_time } : null });
+      return res.json({ ok: true });
+    }
     if (
       ["team", "approve", "pause", "suspend", "resume"].includes(
         req.body.action,
@@ -95,3 +110,37 @@ export const cafe = onRequest(options, async (req, res) => {
     });
   }
 });
+
+// Separate trigger so delivery failures never block a sale.
+export const ticketAlert = onDocumentWritten(
+  {
+    database: "cafe-orders",
+    document: "orders/{order}",
+    region: "asia-south2",
+    maxInstances: 2,
+  },
+  async (event) => {
+    const status = event.data?.after.data()?.status;
+    if (
+      !["pending", "accepted", "review", "ready"].includes(status) ||
+      event.data.before.data()?.status === status
+    )
+      return;
+    if (Date.now() - Date.parse(event.time) > 120000) return;
+    const members = await db
+      .collection("staff")
+      .where("active", "==", true)
+      .get();
+    const tokens = recipients(
+      members.docs.map((d) => d.data()),
+      status,
+      Date.now(),
+    );
+    if (tokens.length)
+      await getMessaging().sendEachForMulticast({
+        tokens,
+        data: { kind: "ticket" },
+        webpush: { headers: { TTL: "60", Urgency: "high" } },
+      });
+  },
+);

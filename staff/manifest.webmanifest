@@ -1,0 +1,17 @@
+{
+  "name": "Wht d Fork Staff",
+  "short_name": "WDF Staff",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#102e24",
+  "background_color": "#102e24",
+  "icons": [
+    {
+      "src": "../images/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    { "src": "../images/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

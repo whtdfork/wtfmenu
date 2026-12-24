@@ -101,7 +101,7 @@ export async function place(tx, input, products, now) {
   });
   tx.create(
     "kitchen/" + requestId,
-    kitchenTicket({ ...draft, orderId, status: "pending" }),
+    kitchenTicket({ ...draft, orderId, createdAt: now, status: "pending" }),
   );
   tx.create("contacts/" + requestId, contact);
   return { orderId };
@@ -110,6 +110,7 @@ export function kitchenTicket(order) {
   const { orderId, mode, table, notes, status, items } = order;
   return {
     orderId,
+    createdAt: order.createdAt,
     mode,
     table,
     notes,

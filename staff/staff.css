@@ -161,3 +161,36 @@ dialog::backdrop {
   color: #ffda8c;
   border: 1px solid #ffda8c70;
 }
+#connection {
+  background: #88241e;
+  padding: 12px;
+  border-radius: 6px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.preparing {
+  border-top-color: #6dbdff;
+}
+.review,
+.rejected,
+.late {
+  border-top-color: #ff7064;
+}
+time {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  color: #ffda8c;
+}
+.late time {
+  color: #ffb5a7;
+  font-weight: bold;
+}
+#lock,
+#install,
+#update {
+  margin-bottom: 10px;
+}
+#cards[inert] button {
+  opacity: 0.5;
+}

@@ -7,14 +7,169 @@ const el = (tag, text) => {
   return a;
 };
 const cards = $("cards");
+let expires = Infinity,
+  lastSync = 0,
+  stopped = false,
+  pending = false,
+  live = false,
+  worker,
+  wake;
+function connectivity(ok) {
+  if (!$("connection")) return;
+  $("connection").hidden = ok;
+  $("connection").textContent = ok
+    ? ""
+    : "Offline or updates unavailable · " +
+      (lastSync
+        ? "Last sync " + new Date(lastSync).toLocaleTimeString()
+        : "Waiting for connection") +
+      " · Reconnecting…";
+  cards.inert = !ok;
+  $("confirm").disabled = !ok;
+  if (!ok) $("modal").close();
+}
+function timers() {
+  for (const t of cards.querySelectorAll("time")) {
+    const mins = Math.max(
+      0,
+      Math.floor((Date.now() - Number(t.dataset.start)) / 60000),
+    );
+    const late =
+      mins >= 15 &&
+      ["pending", "accepted", "preparing"].includes(
+        t.parentElement.classList[0],
+      );
+    t.textContent = (late ? "Delayed · " : "") + mins + " min since order";
+    t.parentElement.classList.toggle("late", late);
+  }
+}
+async function awake() {
+  if (document.hidden || !navigator.wakeLock || (wake && !wake.released))
+    return;
+  try {
+    wake = await navigator.wakeLock.request("screen");
+  } catch {}
+}
+async function monitor() {
+  $("lock").hidden = false;
+  $("lock").onclick = logout;
+  $("exit").onclick = logout;
+  const tick = () => {
+    if (stopped) return;
+    if (Date.now() >= expires) return logout();
+    if (!navigator.onLine) return connectivity(false);
+    if (busy || loading) {
+      pending = true;
+      return;
+    }
+    refresh();
+  };
+  addEventListener("offline", () => connectivity(false));
+  addEventListener("online", tick);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      tick();
+      awake();
+    }
+  });
+  awake();
+  setInterval(() => {
+    timers();
+    if (pending && !busy && !loading) {
+      pending = false;
+      tick();
+    }
+  }, 1000);
+  setInterval(() => {
+    // A long-running confirmation dialog must not postpone access checks.
+    if (busy && !loading && !stopped && navigator.onLine) {
+      api("board", { day: board.day, role: board.role, version: board.version })
+        .then(result => { if (!result.unchanged) pending = true; })
+        .catch(() => connectivity(false));
+    } else tick();
+  }, 30000);
+  setTimeout(logout, Math.max(0, expires - Date.now()));
+  setInterval(() => {
+    if (!live) tick();
+  }, 10000);
+  try {
+    const f =
+      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    f.onSnapshot(
+      f.doc(f.getFirestore(auth.app, "cafe-orders"), "config/activity"),
+      (snap) => {
+        live = true;
+        if (snap.data()?.version !== board?.version) tick();
+      },
+      () => {
+        live = false;
+        tick();
+      },
+    );
+  } catch {
+    live = false;
+  }
+}
+async function alerts() {
+  if ((await Notification.requestPermission()) !== "granted")
+    return notice("Notifications are blocked on this device.");
+  if (!settings.vapidKey || !worker)
+    return notice("Alerts enabled while this page is open.");
+  try {
+    const sdk =
+      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging.js");
+    const token = await sdk.getToken(sdk.getMessaging(auth.app), {
+      vapidKey: settings.vapidKey,
+      serviceWorkerRegistration: worker,
+    });
+    await api("alerts", { token });
+    notice("Background alerts enabled for this shift.");
+  } catch {
+    notice("Background alerts unavailable. Keep the board open.");
+  }
+}
+async function install() {
+  if (!("serviceWorker" in navigator)) return;
+  worker = await navigator.serviceWorker.register("./sw.js", {
+    updateViaCache: "none",
+  });
+  $("update").onclick = () => {
+    if (!busy) location.reload();
+  };
+  const assets = [
+    "index.html",
+    "board.js",
+    "staff.css",
+    "manifest.webmanifest",
+    "sw.js",
+  ];
+  async function version() {
+    return Promise.all(
+      assets.map(async (path) => {
+        const r = await fetch(path, { cache: "no-cache" });
+        if (!r.ok) throw Error();
+        return r.headers.get("etag") || (await r.text());
+      }),
+    );
+  }
+  const initial = await version();
+  setInterval(async () => {
+    if (!navigator.onLine) return;
+    try {
+      await worker.update();
+      const next = await version();
+      if (next.some((v, i) => v !== initial[i])) $("update").hidden = false;
+    } catch {}
+  }, 300000);
+}
+
 let auth,
   signOut,
   appHeaders,
   board,
   view = "active",
   loading = false,
-  busy = false,
-  idle = Date.now();
+  busy = false;
 const notice = (text) => ($("notice").textContent = text);
 function control(parent, label, fn) {
   const b = el("button", label);
@@ -26,6 +181,7 @@ function control(parent, label, fn) {
     try {
       await fn();
     } catch {
+      if (!navigator.onLine) return;
       notice("Could not confirm. Refresh the ticket before retrying.");
     } finally {
       busy = false;
@@ -35,6 +191,15 @@ function control(parent, label, fn) {
   parent.append(b);
 }
 async function api(action, fields = {}) {
+  if (stopped || Date.now() >= expires) {
+    await logout();
+    throw Error();
+  }
+  if (
+    !navigator.onLine ||
+    (cards.inert && !["board", "access", "report", "team"].includes(action))
+  )
+    throw Error();
   const response = await fetch(
     settings.endpoint.replace(/\/orders$/, "/staff"),
     {
@@ -47,15 +212,27 @@ async function api(action, fields = {}) {
       body: JSON.stringify({ action, ...fields }),
       signal: AbortSignal.timeout(12000),
     },
-  );
+  ).catch((error) => {
+    connectivity(false);
+    throw error;
+  });
   if (response.status === 403) {
     await logout();
     throw Error();
   }
-  if (!response.ok) throw Error();
+  if (stopped || !response.ok) throw Error();
   return response.json();
 }
 async function logout() {
+  if (stopped) return;
+  stopped = true;
+  document.querySelector("main").hidden = true;
+  wake?.release().catch(() => {});
+  if (worker?.pushManager)
+    worker.pushManager
+      .getSubscription()
+      .then((s) => s?.unsubscribe())
+      .catch(() => {});
   cards.replaceChildren();
   $("paper").replaceChildren();
   $("modal").close();
@@ -138,6 +315,12 @@ function render() {
       el("h2", "#" + o.orderId.split("-").pop() + " · " + o.status),
       el("small", o.orderId + " / " + o.mode + " " + o.table),
     );
+    const start = o.createdAt?._seconds * 1000 || Date.parse(o.createdAt);
+    if (start && !["completed", "rejected"].includes(o.status)) {
+      const timer = el("time", "");
+      timer.dataset.start = start;
+      card.append(timer);
+    }
     for (const i of o.items)
       card.append(
         el(
@@ -363,7 +546,11 @@ async function renderTeam() {
   }
 }
 async function refresh(force = false) {
-  if (loading || (!force && busy)) return;
+  if (stopped) return;
+  if (loading || (!force && busy)) {
+    pending = true;
+    return;
+  }
   loading = true;
   try {
     const next = await api(
@@ -394,14 +581,24 @@ async function refresh(force = false) {
         document.title = "New ticket · Wht d Fork";
         if (window.Notification?.permission === "granted")
           try {
-            new Notification("New Wht d Fork ticket");
+            if (worker)
+              await worker.showNotification("New Wht d Fork ticket", {
+                tag: "ticket",
+                icon: "../images/icon-192.png",
+              });
+            else new Notification("New Wht d Fork ticket");
           } catch {}
       }
     }
+    timers();
+    lastSync = Date.now();
+    connectivity(navigator.onLine);
     notice(
       "Updated " + new Date().toLocaleTimeString() + " · " + board.day + " IST",
     );
   } catch {
+    if (board) board.version = null;
+    connectivity(false);
     notice(
       "Updates unavailable. Check your connection and staff permissions before continuing.",
     );
@@ -419,7 +616,9 @@ async function start() {
   auth = (await import("../js/firebase-config.js")).auth;
   signOut = sdk.signOut;
   appHeaders = (await import("../order/check.js")).appHeaders;
-  await sdk.setPersistence(auth, sdk.inMemoryPersistence);
+  await sdk.setPersistence(auth, sdk.browserLocalPersistence);
+  await auth.authStateReady();
+  install().catch(() => {});
   $("login").hidden = false;
   const owner = new URLSearchParams(location.search).has("owner");
   const form = $("login");
@@ -500,50 +699,7 @@ async function start() {
         notice("Verify your email before requesting access.");
         return;
       }
-      const access = await api("access");
-      if (access.status !== "active") {
-        notice(
-          {
-            pending:
-              "Request received. Wait for owner approval, then sign in again.",
-            paused: "Access paused. Contact the owner.",
-            suspended: "Account suspended. Contact the owner.",
-          }[access.status] ||
-            "Access restricted. Check your account and sign in again.",
-        );
-        return;
-      }
-      if (owner && access.role !== "owner") {
-        notice("Use Staff Login for this account.");
-        return;
-      }
-      if (owner) view = "team";
-      form.hidden = true;
-      $("exit").hidden = false;
-      idle = Date.now();
-      await refresh(true);
-      if (!board) {
-        await signOut(auth);
-        form.hidden = false;
-        return;
-      }
-      $("exit").onclick = logout;
-      for (const k of ["active", "history", "report", "team"])
-        $(k).onclick = () => {
-          if (!loading) {
-            view = k;
-            refresh(true);
-          }
-        };
-      $("full").onclick = () => document.documentElement.requestFullscreen();
-      if (window.Notification)
-        control($("nav"), "Enable alerts", () =>
-          Notification.requestPermission(),
-        );
-      setInterval(() => {
-        if (board.role !== "display" && Date.now() - idle > 1800000) logout();
-        else refresh();
-      }, 10000);
+      await enter();
     } catch {
       notice("Sign-in failed. Check your account and authenticator.");
     } finally {
@@ -552,10 +708,78 @@ async function start() {
       form.password.value = "";
     }
   };
+
+  async function enter() {
+    const token = await auth.currentUser.getIdTokenResult();
+    expires = Number(token.claims.auth_time) * 1000 + 43200000;
+    if (!Number.isFinite(expires) || expires <= Date.now()) {
+      expires = Infinity;
+      notice("Shift ended. Sign in again.");
+      return;
+    }
+    const access = await api("access");
+    if (access.status !== "active") {
+      notice(
+        {
+          pending:
+            "Request received. Wait for owner approval, then sign in again.",
+          paused: "Access paused. Contact the owner.",
+          suspended: "Account suspended. Contact the owner.",
+        }[access.status] ||
+          "Access restricted. Check your account and sign in again.",
+      );
+      return;
+    }
+    if (owner && access.role !== "owner") {
+      notice("Use Staff Login for this account.");
+      return;
+    }
+    if (owner) view = "team";
+    form.hidden = true;
+    $("exit").hidden = false;
+
+    await refresh(true);
+    if (!board) {
+      await signOut(auth);
+      form.hidden = false;
+      return;
+    }
+    $("exit").onclick = logout;
+    for (const k of ["active", "history", "report", "team"])
+      $(k).onclick = () => {
+        if (!loading) {
+          view = k;
+          refresh(true);
+        }
+      };
+    $("full").hidden = !document.fullscreenEnabled;
+    $("full").onclick = () => document.documentElement.requestFullscreen();
+    if (window.Notification) control($("nav"), "Enable alerts", alerts);
+
+    const uid = auth.currentUser.uid;
+    sdk.onAuthStateChanged(auth, (u) => {
+      if (!u || u.uid !== uid) location.reload();
+    });
+    monitor();
+  }
+  if (auth.currentUser?.emailVerified) {
+    form.hidden = true;
+    try {
+      await enter();
+    } finally {
+      if (!board) {
+        form.hidden = false;
+        await signOut(auth);
+      }
+    }
+  }
 }
-for (const event of ["pointerdown", "keydown"])
-  window.addEventListener(event, () => {
-    idle = Date.now();
-    document.title = "Wht d Fork · Counter";
-  });
+addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  $("install").hidden = false;
+  $("install").onclick = () => {
+    event.prompt();
+    $("install").hidden = true;
+  };
+});
 start().catch(() => notice("Cannot connect to Firebase. Check configuration."));
