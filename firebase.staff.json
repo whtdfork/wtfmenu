@@ -1,0 +1,13 @@
+{
+  "functions": [
+    {
+      "source": "staff-service",
+      "codebase": "cafe",
+      "runtime": "nodejs22",
+      "ignore": ["node_modules", ".git", "*.test.mjs", "README.md"]
+    }
+  ],
+  "firestore": [
+    { "database": "cafe-orders", "rules": "staff-service/firestore.rules" }
+  ]
+}

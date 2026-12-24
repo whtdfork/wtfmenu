@@ -1,0 +1,76 @@
+import { initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { getAppCheck } from "firebase-admin/app-check";
+import { getFirestore } from "firebase-admin/firestore";
+import { onRequest } from "firebase-functions/v2/https";
+import { limit, menu, staffOperation, submit } from "./service.mjs";
+initializeApp();
+const db = getFirestore("cafe-orders");
+const options = {
+  region: "asia-south1",
+  cors: ["https://whtdfork.github.io"],
+  maxInstances: 3,
+  timeoutSeconds: 30,
+};
+export const cafe = onRequest(options, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (
+    req.method !== "POST" ||
+    !req.is("application/json") ||
+    !req.body ||
+    req.rawBody.length > 16384
+  )
+    return res.sendStatus(400);
+  const now = new Date();
+  try {
+    const token = await getAppCheck().verifyToken(
+      req.get("X-Firebase-AppCheck") || "",
+    );
+    if (!process.env.CAFE_WEB_APP || token.appId !== process.env.CAFE_WEB_APP)
+      return res.sendStatus(403);
+    if (req.path === "/orders") {
+      await limit(db, "ip:" + req.ip, 60, now);
+      await limit(db, "customer:" + req.body.phone, 8, now);
+      return res.json(await submit(db, req.body, await menu(), now));
+    }
+    if (req.path !== "/staff") return res.sendStatus(404);
+    const user = await getAuth().verifyIdToken(
+      (req.get("Authorization") || "").replace(/^Bearer /, ""),
+      true,
+    );
+    const staff = (await db.doc("staff/" + user.uid).get()).data();
+    if (
+      !user.email_verified ||
+      !staff?.active ||
+      user.auth_time < Date.now() / 1000 - 43200
+    )
+      return res.sendStatus(403);
+    if (staff.role === "owner" && !user.firebase.sign_in_second_factor)
+      return res.sendStatus(403);
+    return res.json(
+      await staffOperation(
+        db,
+        { uid: user.uid, role: staff.role },
+        req.body,
+        now,
+      ),
+    );
+  } catch (err) {
+    const status =
+      err.code === 6
+        ? 409
+        : err.message === "Too many requests"
+          ? 429
+          : err.code?.toString().startsWith("auth/")
+            ? 403
+            : 400;
+    res
+      .status(status)
+      .json({
+        error:
+          err.message === "Review updated prices"
+            ? "Refresh menu to review prices"
+            : "Request declined. Check details and permissions.",
+      });
+  }
+});

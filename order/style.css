@@ -332,4 +332,24 @@ select {
     font-size: 15px;
   }
 }
-.classic-link { display: inline-block; padding: 8px 5% 12px; color: var(--gold); }
+.classic-link {
+  display: inline-block;
+  padding: 8px 5% 12px;
+  color: var(--gold);
+}
+@media print {
+  body {
+    background: white;
+    color: black;
+    padding: 0;
+  }
+  header,
+  .classic-link,
+  button,
+  #launch {
+    display: none !important;
+  }
+  #payment * {
+    color: black !important;
+  }
+}

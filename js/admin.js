@@ -1,4 +1,10 @@
-// js/admin.js
+// Escape untrusted event fields before inserting them into HTML text nodes.
+function eventText(value) {
+    const node = document.createElement('span');
+    node.textContent = String(value);
+    return node.innerHTML;
+}
+
 
 import { auth, db } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
@@ -141,7 +147,7 @@ async function loadDetailedAnalytics() {
     const setDetail = (containerId, stats, label) => {
         const el = document.getElementById(containerId);
         if (!el) return;
-        el.innerHTML = `<strong>${label}</strong><div>Visitors: ${stats.visitors}</div><div>Unique Sessions: ${stats.sessions}</div><div>Page Views: ${stats.pageViews}</div><div>Other Events: ${stats.otherEvents}</div>`;
+        el.innerHTML = `<strong>${eventText(label)}</strong><div>Visitors: ${stats.visitors}</div><div>Unique Sessions: ${stats.sessions}</div><div>Page Views: ${stats.pageViews}</div><div>Other Events: ${stats.otherEvents}</div>`;
     };
 
     setDetail('detailedLast7', statsLast7, 'Last 7 days');
@@ -271,7 +277,7 @@ async function loadCustomerEventsStats() {
             card.style.padding = "10px";
             card.style.borderRadius = "8px";
             card.style.border = "1px solid #eef2ff";
-            card.innerHTML = `<small style=\"color:#64748b;\">${evt}</small><div style=\"font-weight:700;font-size:1.2rem;\">${totals.byEvent[evt]}</div>`;
+            card.innerHTML = `<small style=\"color:#64748b;\">${eventText(evt)}</small><div style=\"font-weight:700;font-size:1.2rem;\">${eventText(totals.byEvent[evt])}</div>`;
             eventsBreakdownEl.appendChild(card);
         });
     }
@@ -290,7 +296,7 @@ async function loadCustomerEventsStats() {
                 row.style.justifyContent = "space-between";
                 row.style.padding = "6px 8px";
                 row.style.borderBottom = "1px dashed #eef2ff";
-                row.innerHTML = `<span>Page ${page}</span><strong>${count}</strong>`;
+                row.innerHTML = `<span>Page ${eventText(page)}</span><strong>${eventText(count)}</strong>`;
                 pageViewsListEl.appendChild(row);
             });
         }
@@ -348,7 +354,7 @@ async function loadCustomerEventsStats() {
             top.style.alignItems = 'center';
 
             const left = document.createElement('div');
-            left.innerHTML = `<strong>${label}</strong>${pageVal ? ` · <span style="color:#0f172a">${pageVal}</span>` : ''}`;
+            left.innerHTML = `<strong>${eventText(label)}</strong>${pageVal ? ` · <span style="color:#0f172a">${eventText(pageVal)}</span>` : ''}`;
             left.style.fontSize = '0.95rem';
 
             const right = document.createElement('div');
@@ -392,7 +398,7 @@ async function loadCustomerEventsStats() {
             if (detailRows.length === 0) {
                 details.textContent = 'No additional details.';
             } else {
-                details.innerHTML = detailRows.map(r => `<div>${r}</div>`).join('');
+                details.innerHTML = detailRows.map(r => `<div>${eventText(r)}</div>`).join('');
             }
 
             // toggle button
@@ -434,7 +440,7 @@ async function loadCustomerEventsStats() {
             header.style.display = 'flex';
             header.style.justifyContent = 'space-between';
             header.style.alignItems = 'center';
-            header.innerHTML = `<div style="font-weight:700">${primary}</div><div style="font-size:1.2rem;font-weight:800;color:#0f172a">${hierarchy[primary].total || 0}</div>`;
+            header.innerHTML = `<div style="font-weight:700">${eventText(primary)}</div><div style="font-size:1.2rem;font-weight:800;color:#0f172a">${eventText(hierarchy[primary].total || 0)}</div>`;
             block.appendChild(header);
 
             const osList = document.createElement('div');
@@ -460,7 +466,7 @@ async function loadCustomerEventsStats() {
                     osHeader.style.display = 'flex';
                     osHeader.style.justifyContent = 'space-between';
                     osHeader.style.alignItems = 'center';
-                    osHeader.innerHTML = `<div style="font-weight:600;color:#0f172a">${osName}</div><div style="font-weight:700;color:#0f172a">${osData.total}</div>`;
+                    osHeader.innerHTML = `<div style="font-weight:600;color:#0f172a">${eventText(osName)}</div><div style="font-weight:700;color:#0f172a">${eventText(osData.total)}</div>`;
                     osRow.appendChild(osHeader);
 
                     const brandsWrap = document.createElement('div');
@@ -500,7 +506,7 @@ async function loadCustomerEventsStats() {
             chip.style.padding = '8px 10px';
             chip.style.borderRadius = '8px';
             chip.style.border = '1px solid #eef2ff';
-            chip.innerHTML = `<small style=\"color:#64748b;display:block;\">${k}</small><strong style=\"display:block;\">${map[k]}</strong>`;
+            chip.innerHTML = `<small style=\"color:#64748b;display:block;\">${eventText(k)}</small><strong style=\"display:block;\">${eventText(map[k])}</strong>`;
             el.appendChild(chip);
         });
     };
@@ -580,12 +586,17 @@ onAuthStateChanged(auth, async (user) => {
     if (!user) {
         window.location.href = "../admin/login.html";
     } else {
-        console.log("// Auth Guard Verified: Logged in as", user.email);
+        const token = await user.getIdTokenResult(true).catch(() => null);
+        if (!user.emailVerified || token?.claims.menuEditor !== true) {
+            await auth.signOut();
+            return;
+        }
         const emailEl = document.getElementById("userEmail");
         if (emailEl) emailEl.textContent = user.email;
         
         if (!isAppInitialized) {
             isAppInitialized = true;
+            bootApp();
             await loadDynamicMenu();
             await loadExistingImages();
             await loadMoments();
@@ -609,10 +620,4 @@ function bootApp() {
     initFirebaseFileUpload();
     initMomentsMediaUpload();
     initSettingsListeners();
-}
-
-if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bootApp);
-} else {
-    bootApp();
 }

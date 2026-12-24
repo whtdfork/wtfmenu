@@ -1,0 +1,17 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function editor() {
+      return request.auth != null && request.auth.token.menuEditor == true;
+    }
+    function media() {
+      return request.resource.size < 25 * 1024 * 1024
+        && request.resource.contentType.matches('(image/(jpeg|png|gif|webp)|audio/(mpeg|ogg|wav)|video/mp4)');
+    }
+    match /{folder}/{path=**} {
+      allow get: if folder in ['menu','moments','display-slides'] || (folder == 'general_files' && editor());
+      allow list, delete: if folder in ['menu','moments','display-slides','general_files'] && editor();
+      allow create, update: if folder in ['menu','moments','display-slides','general_files'] && editor() && media();
+    }
+  }
+}

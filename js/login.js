@@ -4,7 +4,7 @@
 import { auth } from "./firebase-config.js";
 
 // 2. Import Firebase Authentication methods from the Web SDK
-import { signInWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+import { signInWithEmailAndPassword, onAuthStateChanged, setPersistence, browserSessionPersistence, getMultiFactorResolver, TotpMultiFactorGenerator } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
 // DOM Elements
 const loginForm = document.getElementById("loginForm");
@@ -13,16 +13,19 @@ const passwordInput = document.getElementById("password");
 const loginBtn = document.getElementById("loginBtn");
 const errorMessage = document.getElementById("errorMessage");
 
-// Log for debugging
-console.log("Login script loaded. Auth instance initialized:", auth);
-
-// 3. Auto-redirect if already logged in
-onAuthStateChanged(auth, (user) => {
-    if (user) {
-        // Log user info when authenticated
-        console.log("User already logged in:", user.email);
-        window.location.href = "../admin/admin.html";
+await setPersistence(auth, browserSessionPersistence);
+onAuthStateChanged(auth, async (user) => {
+    if (!user) return;
+    const token = await user.getIdTokenResult(true).catch(() => null);
+    if (user.emailVerified && token?.claims.menuEditor === true) {
+        location.replace("admin.html");
+        return;
     }
+    await auth.signOut();
+    errorMessage.textContent = "A verified menu editor account is required.";
+    errorMessage.style.display = "block";
+    loginBtn.disabled = false;
+    loginBtn.textContent = "Login";
 });
 
 // 4. Handle Login Form Submission
@@ -40,13 +43,18 @@ loginForm.addEventListener("submit", async (e) => {
 
     try {
         // Authenticate with Firebase using email & password
-        const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        console.log("Login successful for user:", userCredential.user.email);
-        
-        // Successful login will trigger onAuthStateChanged above and redirect to admin panel
+        try {
+            await signInWithEmailAndPassword(auth, email, password);
+        } catch (error) {
+            if (error.code !== "auth/multi-factor-auth-required") throw error;
+            const resolver = getMultiFactorResolver(auth, error);
+            const hint = resolver.hints.find(h => h.factorId === "totp");
+            if (!hint) throw error;
+            const code = window.prompt("Enter your authenticator code");
+            if (!code) throw error;
+            await resolver.resolveSignIn(TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code));
+        }
     } catch (error) {
-        console.error("Login Error:", error.code, error.message);
-        
         loginBtn.disabled = false;
         loginBtn.textContent = "Login";
         errorMessage.style.display = "block";
@@ -61,7 +69,7 @@ loginForm.addEventListener("submit", async (e) => {
                 errorMessage.textContent = "Too many failed attempts. Try again later.";
                 break;
             default:
-                errorMessage.textContent = "Failed to log in: " + error.message;
+                errorMessage.textContent = "Unable to sign in. Check your account and authenticator.";
                 break;
         }
     }

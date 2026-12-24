@@ -94,7 +94,11 @@ function product(item, cart = false) {
     controls = el("div", null, "quantity");
   const amount = el("b");
   if (cart) info.append(el("small", category));
-  info.append(el("strong", name.replace(/(\d+) pcs/gi, "$1\u00a0pcs")), amount, controls);
+  info.append(
+    el("strong", name.replace(/(\d+) pcs/gi, "$1\u00a0pcs")),
+    amount,
+    controls,
+  );
   article.append(info);
   function draw() {
     const n = basket[id] || 0;
@@ -187,7 +191,16 @@ async function load() {
       cache: "no-store",
       credentials: "omit",
     });
-    if (!response.ok) throw Error();
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      if (error.error === "Refresh menu to review prices") {
+        $("hint").textContent =
+          "Prices changed. Reload the menu and review your cart.";
+        $("edit").disabled = $("submit").disabled = false;
+        return;
+      }
+      throw Error();
+    }
     items = catalog(await response.text());
   } catch {
     cached = true;
@@ -292,6 +305,9 @@ details.onsubmit = (e) => {
   $("hint").textContent = settings.endpoint
     ? "The restaurant will confirm your order."
     : "Send the prepared message in WhatsApp to request your order. Wait for restaurant confirmation.";
+  if (settings.endpoint)
+    $("hint").textContent =
+      "We save your name, phone and order to prepare and confirm it. Payment is verified at the counter.";
   show("payment");
 };
 pay.onsubmit = async (e) => {
@@ -336,9 +352,28 @@ pay.onsubmit = async (e) => {
   $("submit").disabled = true;
   $("edit").disabled = true;
   try {
+    const payload = { lines, ...data, total: total() };
+    const fingerprint = Array.from(
+      new Uint8Array(
+        await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(JSON.stringify(payload)),
+        ),
+      ),
+    ).join("-");
+    const retryKey = "wdf-current-order";
+    const previous = JSON.parse(sessionStorage.getItem(retryKey) || "null");
+    if (previous?.fingerprint === fingerprint) requestId = previous.requestId;
+    sessionStorage.setItem(
+      retryKey,
+      JSON.stringify({ fingerprint, requestId }),
+    );
+    const verification = settings.appCheckKey
+      ? await (await import("./check.js")).appHeaders()
+      : {};
     const response = await fetch(settings.endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...verification },
       body: JSON.stringify({
         requestId,
         lines,
@@ -348,14 +383,46 @@ pay.onsubmit = async (e) => {
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) throw Error();
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      if (error.error === "Refresh menu to review prices") {
+        $("hint").textContent =
+          "Prices changed. Reload the menu and review your cart.";
+        $("edit").disabled = $("submit").disabled = false;
+        return;
+      }
+      throw Error();
+    }
     const { orderId } = await response.json();
     if (!orderId) throw Error();
+    sessionStorage.removeItem(retryKey);
+    const summary = $("summary").textContent;
+    const amount = money(total());
+    const share = el("a", "Share saved order on WhatsApp");
+    share.href =
+      "https://wa.me/" +
+      window.SITE_CONFIG.whatsappNumber +
+      "?text=" +
+      encodeURIComponent(
+        [
+          "Wht d Fork · " + orderId,
+          data.mode + " " + data.location,
+          summary,
+          amount,
+          "Already submitted. Please confirm this order.",
+        ].join("\n"),
+      );
+    share.id = "launch";
+
     basket = {};
     update();
     $("payment").replaceChildren(
       el("h1", "Order received"),
       el("p", "Reference " + orderId + " · Awaiting restaurant confirmation."),
+      el("p", summary),
+      el("h2", amount + " · Pay at counter"),
+      share,
+      button("Print order slip", "Print order slip", () => window.print()),
       button("Back to menu", "Back to menu", () => location.reload()),
     );
   } catch {

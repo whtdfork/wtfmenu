@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wht d Fork · Counter</title>
+    <link rel="stylesheet" href="staff.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="../images/logo.png" alt="" />
+        <h1>Wht d Fork</h1>
+        <span id="role">Staff</span><button hidden id="exit">Sign out</button>
+      </header>
+      <p id="notice" role="status">Connecting…</p>
+      <form id="login" hidden>
+        <h2>Staff sign in</h2>
+        <label
+          >Email<input
+            type="email"
+            name="email"
+            autocomplete="username"
+            required /></label
+        ><label
+          >Password<input
+            type="password"
+            name="password"
+            autocomplete="current-password"
+            required /></label
+        ><button>Sign in</button>
+      </form>
+      <nav hidden id="nav">
+        <button id="active">Open tickets</button
+        ><button id="history">Today's history</button
+        ><button id="report">Sales & stock</button
+        ><button id="full">Full screen</button>
+      </nav>
+      <section id="cards"></section>
+    </main>
+    <dialog id="modal">
+      <form id="action">
+        <h2 id="title"></h2>
+        <div id="fields"></div>
+        <button id="confirm">Confirm</button
+        ><button type="button" id="cancel">Cancel</button>
+      </form>
+    </dialog>
+    <section id="paper"></section>
+    <script type="module" src="board.js"></script>
+  </body>
+</html>

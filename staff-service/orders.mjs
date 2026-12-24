@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 // Server-only domain logic. The caller must supply a verified staff identity,
 // a trusted clock, a validated catalogue and an atomic transaction adapter.
 // tx.get(path) returns document data or undefined. tx.create must never overwrite.
@@ -41,6 +42,7 @@ export async function place(tx, input, products, now) {
   );
   check(["Pickup", "Dine-in"].includes(mode), "Unsupported mode");
   const table = mode === "Dine-in" ? key(input.location) : "";
+  check(table.length <= 12, "Invalid table");
   const notes = input.notes ?? "";
   check(typeof notes === "string" && notes.length <= 180, "Invalid notes");
   check(
@@ -78,9 +80,7 @@ export async function place(tx, input, products, now) {
     check(
       saved?.phone === contact.phone &&
         saved.name === contact.name &&
-        Object.keys(draft).every(
-          (k) => JSON.stringify(old[k]) === JSON.stringify(draft[k]),
-        ),
+        Object.keys(draft).every((k) => isDeepStrictEqual(old[k], draft[k])),
       "Request ID already used",
     );
     return { orderId: old.orderId };
@@ -138,8 +138,10 @@ export async function act(tx, id, staff, action, now, payment = {}) {
     );
     const ref =
       payment.method === "upi" ? key(payment.ref).toUpperCase() : null;
+    if (ref) check(/^[A-Z0-9]{6,40}$/.test(ref), "Invalid transaction");
     if (ref) tx.create("merchantReferences/" + ref, { id });
     tx.create("payments/" + id, {
+      orderId: order.orderId,
       actor,
       at: now,
       day: businessDate(now),
@@ -148,6 +150,8 @@ export async function act(tx, id, staff, action, now, payment = {}) {
       paise: order.paise,
     });
     order.paid = true;
+    order.method = payment.method;
+    order.paymentDay = businessDate(now);
   } else {
     const next = {
       accept: ["pending", "accepted"],
@@ -186,6 +190,7 @@ export async function act(tx, id, staff, action, now, payment = {}) {
       tx.set("kitchen/" + id, kitchenTicket(order));
     if (action === "complete") tx.delete("kitchen/" + id);
   }
+  order.updatedAt = now;
   tx.set(path, order);
   tx.create(path + "/events/" + action, { actor, at: now, action });
 }

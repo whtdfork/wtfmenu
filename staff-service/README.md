@@ -1,15 +1,25 @@
-# Cafe staff service prototype
+# Wht d Fork staff service · staging checklist
 
-Run `node --test staff-service/orders.test.mjs` from the repository root.
-The unit tests use an in-memory adapter. No cloud connection or credentials required.
-The server module is not a public HTTP handler. Do not serve it as a client script.
+This branch is for review. The live site still uses WhatsApp. No payment credentials or merchant QR are required. No administrator key belongs in this repository, in the browser or in chat.
+
+## Architecture
+
+The customer page posts to the cafe HTTPS function at /orders. The staff web app at staff/index.html posts to /staff. A saved order has a permanent UUID and a daily number in India time. The server validates the sheet catalogue and snapshots recipe quantities and prices. Contacts are separate per order. Do not send marketing messages from this data. No promotional consent flow is enabled.
+
+A cashier accepts an order, a cook starts it, then marks it ready. Preparing consumes the snapshotted recipe once. Only a cashier or owner verifies actual merchant credit or cash before handover. The owner sees gross verified payments by payment date, independent of order date. Verify UPI against merchant history even if shown a screenshot. There are no refunds or voids after acceptance yet. Receipt printing uses the browser print dialog and is not GST invoicing. Device notifications depend on permission and an open page. An Android browser can use the same views.
+
+## Local verification
+
+From staff-service run npm ci with Node 22, then npm test. Start a fresh local Firestore emulator on 127.0.0.1:8899 with project demo-cafe and firestore.rules loaded. Run FIRESTORE_EMULATOR_HOST=127.0.0.1:8899 node --test integration.test.mjs. From repository root run python tests/staff.py and python tests/order.py with Playwright and /usr/bin/chromium. These browser tests mock external services. Keep catalog.mjs identical to order/catalog.mjs.
 
 ## Before staging
 
-- Use the Firebase Emulator Suite and a separate test project with synthetic records. Export the existing production Firestore and Storage rules for review. Do not replace existing menu permissions blindly.
-- Use runAtomic(db, tx => place(tx, input, products, now)) for order creation. Accept only server-approved products, availability, recipes and timestamps. Require a stable persisted request UUID across retries. Never authorize order access using a display number. Bind retries and private receipt access to the placing session.
-- For staff actions verify Firebase ID tokens, revocation and active staff roles on the server. Never accept role or actor from request data. Admin SDK bypasses rules. Deny direct client writes and isolate kitchen reads from contacts, receipts, and payments. Treat notes as plain text and prohibit personal data in kitchen instructions.
-- Require App Check, quotas, rate limits and order acceptance before cooking. Verify negative cases and concurrent requests with emulators before release. Secure staff MFA and restrict deployment to a reviewed workflow using short-lived credentials.
-- Business day currently starts at midnight in Asia/Kolkata. Quantities use integer base units, prices use paise. Snapshot recipes per order. Record wastage, voids, refunds and returns as separate audited adjustments. Never restock a prepared cancellation automatically.
-- Add a print queue with unique jobs, marked reprints, and a projected kitchen feed. Trigger notifications after commit with deduplication. Reconcile each payment against merchant history or actual cash. Use an owner-only daily close. Keep promotions off until consent and withdrawal flows are in place.
-- Live checkout continues to use WhatsApp. Before switching it over, add saved-order WhatsApp sharing, verify durable retries, test printer and TV, and review privacy, backup and recovery. No payment gateway or automatic verification.
+1. Use a separate test Firebase project first. Create a Firestore Native database named cafe-orders. Never apply firestore.rules to the existing default database. All client access to the named database is denied. Use a dedicated runtime service account scoped to the orders database and only required Auth user lookup permissions. Verify production collection-group indexing for ingredients.day equality queries before use. Configure TTL on limits.expires. Set spend alerts. Remove any customer data from application logs.
+2. Review existing default Firestore and Storage rules before adding users. The new staff login shares Firebase Auth with the menu editor. Restrict menu writes to verified, explicitly approved editors in rules. Assign menuEditor=true using the trusted Admin SDK before switching admin login. Login page checks alone do not secure data. The separate storage.proposed.rules file is excluded from deployment. Check media types, file sizes, general_files access, download tokens and Customerdisplay compatibility before replacing any existing rules.
+3. Enable verified email/password accounts. Enable Identity Platform TOTP and enroll the owner through a trusted enrollment flow. For each approved uid, provision staff/{uid} in cafe-orders with active true and role owner, cashier, cook or display. Never grant staff roles based solely on a sign-up. Test revocation, expired sessions and all role boundaries. The owner requires second-factor sign-in. Display is read-only. Staff refresh every ten seconds except on reports. Refresh reports by selecting Sales & stock again.
+4. Register the Firebase web app with App Check reCAPTCHA Enterprise. Set CAFE_WEB_APP on the function to the allowed web app ID. Adjust the allowed origin in index.mjs for staging. Use firebase.staff.json, a project-specific target and a reviewed, short-lived deployment identity. Deploy only the cafe-orders rules and cafe function after confirming the target. Verify billing and budget alerts. Set the web app configuration to staging in the test build. Set order/settings.js endpoint to the HTTPS function URL ending in /orders and appCheckKey to the public site key. Keep qr and upi blank. Keep delivery disabled. Never mix live staff records with staging.
+5. Test a complete order with a real device, browser print, UPI reference matching using synthetic records, retries and denial of direct database access. Verify real App Check and IP throttling behind the chosen proxy. Test the TV browser and printer. Publish a privacy notice and set retention and deletion procedures. Review backup and restore, refunds, corrections, daily close and operational fallback before production. An empty endpoint keeps the legacy WhatsApp path enabled.
+
+## Stock setup
+
+In Sales & stock set recipes with exact sheet identifiers and integer units. For example MENU-001 can use six veg-momo pieces. Use the same stock code across all products consuming it, including combos. Unit zero removes that mapping for future orders. Record opening, received, waste and physical closing counts in consistent units. Count snapshots are append-only and use today's consumption at count time. They are not locked daily closes. Variances can reflect incorrect recipes, unrecorded sales or waste. Review them before drawing conclusions.
