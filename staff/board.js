@@ -71,6 +71,7 @@ function ask(title, inputs, ok = "Confirm") {
     i.name = name;
     i.type = type;
     i.required = true;
+    if (name === "reason") i.maxLength = 160;
     if (type === "number") {
       i.min = 0;
       i.step = 1;
@@ -157,12 +158,24 @@ function render() {
           money(o.paise) + (o.paid ? " · Paid by " + o.method : " · Unpaid"),
         ),
       );
+    if (o.reason) card.append(el("p", "Kitchen · " + o.reason));
+    if (o.paymentIssue)
+      card.append(el("strong", "Payment declined · " + o.paymentIssue));
+    if (o.status === "review")
+      card.append(
+        el(
+          "p",
+          kitchen
+            ? "Waiting for customer confirmation"
+            : "Ask the customer before proceeding. Changed items require a new order.",
+        ),
+      );
     const buttons = el("div", "");
     card.append(buttons);
     cards.append(card);
     if (board.role === "display") continue;
-    async function change(action, payment) {
-      await api(action, { id: o.id, payment });
+    async function change(action, payment, reason) {
+      await api(action, { id: o.id, payment, reason });
       await refresh(true);
     }
     const step = {
@@ -171,16 +184,45 @@ function render() {
       preparing: ["Ready", "ready"],
       ready: ["Handed over", "complete"],
     }[o.status];
-    if (step && (o.status !== "ready" || o.paid))
+    const canCook = board.role !== "cashier";
+    function withReason(label, action) {
+      control(buttons, label, async () => {
+        const answer = await ask(
+          label + " · " + o.orderId,
+          [["reason", "Reason (160 characters max)"]],
+          label,
+        );
+        if (answer) await change(action, undefined, answer.reason);
+      });
+    }
+    if (step && (o.status === "ready" ? !kitchen && o.paid : canCook))
       control(buttons, step[0], () => change(step[1]));
-    if (o.status !== "rejected")
+    if (canCook && o.status === "pending") {
+      withReason("Request change", "review");
+      withReason("Reject order", "reject");
+    }
+    if (!["pending", "review", "rejected"].includes(o.status))
       control(buttons, "Print KOT", () => printTicket(o, true));
     if (kitchen) continue;
-    if (o.status === "pending")
-      control(buttons, "Reject", async () => {
-        if (await ask("Reject " + o.orderId + "?", [])) await change("reject");
-      });
+    if (o.status === "review") {
+      for (const [label, action] of [
+        ["Keep original", "restore"],
+        ["Cancel order", "cancel"],
+      ]) {
+        control(buttons, label, async () => {
+          if (
+            await ask(
+              o.orderId + " · Customer agreed to " + label.toLowerCase() + "?",
+              [],
+              label,
+            )
+          )
+            await change(action);
+        });
+      }
+    }
     if (!o.paid && ["accepted", "preparing", "ready"].includes(o.status)) {
+      withReason("Decline payment", "decline");
       for (const method of ["cash", "upi"])
         control(
           buttons,
@@ -234,6 +276,7 @@ async function report() {
           (p.ref || ""),
       ),
     );
+  if (board.role === "cashier") return cards.replaceChildren(sales);
   stock.append(el("h2", "Stock counts"));
   const used = new Map();
   for (const i of r.usage) used.set(i.sku, (used.get(i.sku) || 0) + i.units);
@@ -337,7 +380,10 @@ async function refresh(force = false) {
       $("role").textContent = board.role;
       $("nav").hidden = false;
       $("history").hidden = ["display", "cook"].includes(board.role);
-      $("team").hidden = $("report").hidden = board.role !== "owner";
+      $("team").hidden = board.role !== "owner";
+      $("report").hidden = !["owner", "cashier"].includes(board.role);
+      $("report").textContent =
+        board.role === "cashier" ? "Daily sales" : "Sales & stock";
       if ($(view).hidden) view = "active";
       for (const k of ["active", "history", "report", "team"])
         $(k).setAttribute("aria-pressed", k === view);

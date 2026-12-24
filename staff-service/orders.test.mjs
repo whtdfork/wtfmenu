@@ -65,8 +65,8 @@ test("invalid orders", async () => {
 test("kitchen isolation, preparation usage and cashier confirmation", async () => {
   const { submit, go, db, id } = fixture();
   await submit();
-  await assert.rejects(go("accept", cook));
-  await go("accept");
+  await assert.rejects(go("accept", cashier));
+  await go("accept", cook);
   assert(!JSON.stringify(db.get("kitchen/" + id)).includes("9000000000"));
   await go("prepare", cook);
   await assert.rejects(go("prepare", cook));

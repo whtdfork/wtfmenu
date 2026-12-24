@@ -36,7 +36,23 @@ test(
       assert.equal(a.orderId, b.orderId);
       await assert.rejects(save({ total: 3 }));
       await assert.rejects(call("display", "accept", { id }));
-      await call("cashier", "accept", { id });
+      assert(
+        (await call("cook", "board")).orders.some(
+          (o) => o.id === id && o.status === "pending",
+        ),
+      );
+      assert(!(await call("cashier", "board")).orders.some((o) => o.id === id));
+      await assert.rejects(call("cook", "reject", { id }));
+      await call("cook", "review", { id, reason: "Sold out" });
+      await assert.rejects(call("cook", "accept", { id }));
+      await call("cashier", "restore", { id });
+      await call("cook", "accept", { id });
+      await call("cashier", "decline", { id, reason: "No credit" });
+      assert(
+        !(await call("cashier", "report", { day })).payments.some(
+          (p) => p.id === id,
+        ),
+      );
       await assert.rejects(call("cook", "contact", { id }));
       const ticket = (await call("display", "board")).orders.find(
         (o) => o.id === id,
@@ -54,9 +70,25 @@ test(
       await call("cashier", "complete", { id });
       const other = crypto.randomUUID();
       assert.notEqual((await save({ requestId: other })).orderId, a.orderId);
-      await call("cashier", "accept", { id: other });
+      await call("cook", "accept", { id: other });
       await assert.rejects(call("cashier", "verify", { id: other, payment }));
       assert.equal((await db.doc("orders/" + other).get()).data().paid, false);
+      const sales = await call("cashier", "report", { day });
+      assert.equal(sales.payments.filter((p) => p.id === id).length, 1);
+      assert(!("usage" in sales));
+      await assert.rejects(call("cook", "report", { day }));
+      const rejected = crypto.randomUUID();
+      await save({ requestId: rejected });
+      await call("cook", "reject", { id: rejected, reason: "Unavailable" });
+      assert(
+        !(await call("cook", "board")).orders.some((o) => o.id === rejected),
+      );
+      await assert.rejects(
+        call("cashier", "verify", {
+          id: rejected,
+          payment: { method: "cash", paise: 17800 },
+        }),
+      );
       const report = await call("owner", "report", { day });
       assert(report.payments.some((p) => p.id === id));
       assert.equal(report.usage.find((p) => p.id === id).units, 12);

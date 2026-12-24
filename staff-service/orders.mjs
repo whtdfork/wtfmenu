@@ -99,6 +99,10 @@ export async function place(tx, input, products, now) {
     status: "pending",
     paid: false,
   });
+  tx.create(
+    "kitchen/" + requestId,
+    kitchenTicket({ ...draft, orderId, status: "pending" }),
+  );
   tx.create("contacts/" + requestId, contact);
   return { orderId };
 }
@@ -117,17 +121,38 @@ export function kitchenTicket(order) {
     })),
   };
 }
-export async function act(tx, id, staff, action, now, payment = {}) {
+export async function act(tx, id, staff, action, now, payment = {}, reason) {
   const path = "orders/" + key(id);
   const cashier = ["owner", "cashier"].includes(staff.role);
   check(
-    cashier || (staff.role === "cook" && ["prepare", "ready"].includes(action)),
+    staff.role === "owner" ||
+      (cashier &&
+        ["verify", "decline", "complete", "restore", "cancel"].includes(
+          action,
+        )) ||
+      (staff.role === "cook" &&
+        ["accept", "reject", "review", "prepare", "ready"].includes(action)),
     "Forbidden",
   );
   const order = await tx.get(path);
   check(order, "Unknown order");
   const actor = key(staff.uid);
-  if (action === "verify") {
+  const event = { actor, at: now, action };
+  if (["reject", "review", "decline"].includes(action)) {
+    check(
+      typeof reason === "string" && reason.trim() && reason.length <= 160,
+      "Reason required",
+    );
+    event.reason = reason.trim();
+  }
+  if (action === "decline") {
+    check(
+      ["accepted", "preparing", "ready"].includes(order.status) && !order.paid,
+      "Cannot decline",
+    );
+    order.paymentIssue = event.reason;
+  } else if (action === "verify") {
+    delete order.paymentIssue;
     check(
       ["accepted", "preparing", "ready"].includes(order.status) && !order.paid,
       "Cannot verify",
@@ -154,6 +179,9 @@ export async function act(tx, id, staff, action, now, payment = {}) {
     order.paymentDay = businessDate(now);
   } else {
     const next = {
+      review: ["pending", "review"],
+      restore: ["review", "pending"],
+      cancel: ["review", "rejected"],
       accept: ["pending", "accepted"],
       prepare: ["accepted", "preparing"],
       ready: ["preparing", "ready"],
@@ -186,13 +214,15 @@ export async function act(tx, id, staff, action, now, payment = {}) {
         });
     }
     order.status = next[1];
-    if (["accept", "prepare", "ready"].includes(action))
+    if (action === "review" || action === "reject") order.reason = event.reason;
+    if (action === "restore") delete order.reason;
+    if (!["completed", "rejected"].includes(order.status))
       tx.set("kitchen/" + id, kitchenTicket(order));
-    if (action === "complete") tx.delete("kitchen/" + id);
+    else tx.delete("kitchen/" + id);
   }
   order.updatedAt = now;
   tx.set(path, order);
-  tx.create(path + "/events/" + action, { actor, at: now, action });
+  tx.create(path + "/events/" + crypto.randomUUID(), event);
 }
 export function reconcile({ opening, received, used, waste, closing }) {
   for (const n of [opening, received, used, waste, closing])

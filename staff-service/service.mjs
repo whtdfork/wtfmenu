@@ -65,7 +65,13 @@ export async function staffOperation(db, staff, b, now) {
     const [today, open] = await Promise.all([
       orders.where("day", "==", day).get(),
       orders
-        .where("status", "in", ["pending", "accepted", "preparing", "ready"])
+        .where("status", "in", [
+          "pending",
+          "review",
+          "accepted",
+          "preparing",
+          "ready",
+        ])
         .get(),
     ]);
     const list = [
@@ -73,7 +79,12 @@ export async function staffOperation(db, staff, b, now) {
         [...data(today), ...data(open)].map((o) => [o.id, o]),
       ).values(),
     ];
-    return { version, day, role, orders: list };
+    return {
+      version,
+      day,
+      role,
+      orders: list.filter((o) => role === "owner" || o.status !== "pending"),
+    };
   }
   if (b.action === "contact") {
     requireValid(!kitchen && validSku(b.id));
@@ -83,12 +94,16 @@ export async function staffOperation(db, staff, b, now) {
     return contact;
   }
   if (b.action === "report") {
-    requireValid(role === "owner" && /^\d{4}-\d{2}-\d{2}$/.test(b.day));
+    requireValid(
+      (role === "owner" || (role === "cashier" && b.day === day)) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(b.day),
+    );
     const payments = data(
       await db.collection("payments").where("day", "==", b.day).get(),
     );
     const totals = { cash: 0, upi: 0 };
     for (const p of payments) totals[p.method] += p.paise;
+    if (role === "cashier") return { payments, totals };
     const usage = data(
       await db.collectionGroup("ingredients").where("day", "==", b.day).get(),
     );
@@ -156,7 +171,7 @@ export async function staffOperation(db, staff, b, now) {
   }
   requireValid(role !== "display" && validSku(b.id));
   return runAtomic(db, async (tx) => {
-    await act(tx, b.id, staff, b.action, now, b.payment);
+    await act(tx, b.id, staff, b.action, now, b.payment, b.reason);
     tx.set("config/activity", { at: now, version: crypto.randomUUID() });
     return { ok: true };
   });
