@@ -1,3 +1,4 @@
+import { verifiedApp } from "./verify-app.mjs";
 import { eventRecord } from "./event.mjs";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
@@ -24,10 +25,13 @@ export const cafe = onRequest(options, async (req, res) => {
     return res.sendStatus(400);
   const now = new Date();
   try {
-    const token = await getAppCheck().verifyToken(
-      req.get("X-Firebase-AppCheck") || "",
-    );
-    if (!process.env.CAFE_WEB_APP || token.appId !== process.env.CAFE_WEB_APP)
+    if (
+      !(await verifiedApp(
+        getAppCheck(),
+        process.env.CAFE_WEB_APP,
+        req.get("X-Firebase-AppCheck"),
+      ))
+    )
       return res.sendStatus(403);
     if (req.path === "/events") {
       const event = eventRecord(req.body, now);

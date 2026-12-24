@@ -16,7 +16,11 @@ with sync_playwright() as p:
   else:t.route('https://docs.google.com/**',lambda r:r.abort())
   if width==320:
    t.route('**/order/settings.js',lambda r:r.fulfill(content_type='application/javascript',body="export const settings={upi:'demo@example',qr:'images/logo.png',delivery:true,deliveryFee:20,endpoint:'/test'}"))
-   t.route('**/test',lambda r:r.fulfill(json={'orderId':'TEST'}))
+   t.route('**/order/check.js',lambda r:r.fulfill(content_type='application/javascript',body="export async function appHeaders(){return {'X-Firebase-AppCheck':'test-only'}}"))
+   def accept(r):
+    assert r.request.headers.get('x-firebase-appcheck')=='test-only'
+    r.fulfill(json={'orderId':'TEST'})
+   t.route('**/test',accept)
   t.route('https://wa.me/**',lambda r:r.fulfill(body='test'))
   t.goto(url)
   t.wait_for_selector('article')

@@ -13,3 +13,9 @@ The screenshot shows public writes on eight collections. The catch-all denial do
 ## Test
 
 In staff-service install dependencies using npm ci. Start an isolated Firestore emulator on 127.0.0.1 port 8898 with project demo-wdf-policy. Run node --test rules.test.mjs. The test only loads the draft into this local emulator.
+
+## Website App Check
+
+Run python3 security/read-site-key.py from this branch in an authorized Cloud Shell checkout. It reads the Firebase App Check registration for the web app and prints only its public site key. Place this exact value in appCheckKey in order/settings.js. Do not copy secret keys, App Check tokens or Google credentials. For the HTTPS service set CAFE_WEB_APP to the web application ID from js/firebase-config.js in the deployment environment.
+
+The shared Firebase module initializes the Enterprise provider once before Auth, Firestore and Storage. Test the public menu, homepage, menu editor, staff login and customer order flow on a registered domain. The unconfigured WhatsApp route does not call the ordering service. Protected requests stop on a missing token. Check App Check metrics for all clients including Android before enabling any enforcement. Use python tests/app_check.py for the browser SDK simulation and node --test staff-service/verify-app.test.mjs for the backend guard.

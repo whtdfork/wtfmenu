@@ -368,9 +368,7 @@ pay.onsubmit = async (e) => {
       retryKey,
       JSON.stringify({ fingerprint, requestId }),
     );
-    const verification = settings.appCheckKey
-      ? await (await import("./check.js")).appHeaders()
-      : {};
+    const verification = await (await import("./check.js")).appHeaders();
     const response = await fetch(settings.endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...verification },
