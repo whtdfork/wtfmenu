@@ -1,11 +1,10 @@
-import { db } from "./firebase-config.js";
-import { collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-
+import { settings } from "../order/settings.js";
+import { appHeaders } from "../order/check.js";
 // Keys and config
 const SESSION_ID_KEY = "whtdfork.customerSessionId";
 const MENU_OPEN_KEY = "whtdfork.menuOpenRecorded";
 const PAGE_VIEW_KEY_PREFIX = "whtdfork.pageView:"; // prefix + page
-const EVENT_COLLECTION = "customerEvents";
+
 const DEFAULT_PAGE = "index";
 const DEFAULT_SOURCE = "website";
 
@@ -45,79 +44,6 @@ function generateSessionId() {
     return id;
 }
 
-function buildBasePayload(eventType, extra = {}) {
-    const device = detectDeviceInfo();
-
-    return Object.assign({
-        eventType,
-        source: DEFAULT_SOURCE,
-        page: DEFAULT_PAGE,
-        sessionId: generateSessionId(),
-        createdAt: serverTimestamp(),
-        userAgent: navigator.userAgent || "unknown",
-        // device info (best-effort, non-sensitive)
-        deviceType: device.type,
-        deviceOS: device.os,
-        deviceBrand: device.brand,
-        deviceModel: device.model,
-        browser: device.browser,
-        language: navigator.language || null,
-        screenWidth: (window && window.screen && window.screen.width) || null,
-        screenHeight: (window && window.screen && window.screen.height) || null,
-        referrer: document.referrer || null,
-        processed: false
-    }, extra);
-}
-
-function detectDeviceInfo() {
-    const ua = (navigator.userAgent || "").toLowerCase();
-    const platform = (navigator.platform || "").toLowerCase();
-    const screenW = (window && window.screen && window.screen.width) || 0;
-    // device type
-    let type = "Desktop";
-    if (/smart-tv|smarttv|googletv|appletv|hbbtv|roku|tv/.test(ua)) {
-        type = "TV";
-    } else if (/mobile|iphone|ipod|android.*mobile|blackberry|bb10|opera mini/.test(ua) || screenW <= 767) {
-        type = "Phone";
-    } else if (/tablet|ipad|android(?!.*mobile)|nexus 7|nexus 9/.test(ua) || (screenW > 767 && screenW <= 1024)) {
-        type = "Tablet";
-    }
-
-    // OS
-    let os = "Other";
-    if (/android/.test(ua)) os = "Android";
-    else if (/iphone|ipad|ipod/.test(ua)) os = "iOS";
-    else if (/windows nt/.test(ua)) os = "Windows";
-    else if (/mac os x|macintosh/.test(ua) || platform.indexOf('mac') !== -1) os = "macOS";
-    else if (/linux/.test(ua)) os = "Linux";
-
-    // brand/model best-effort
-    let brand = "Unknown";
-    let model = null;
-    if (/iphone|ipad|ipod|macintosh/.test(ua)) brand = "Apple";
-    else if (/samsung|sm-/.test(ua)) brand = "Samsung";
-    else if (/xiaomi|redmi|mi\b/.test(ua)) brand = "Xiaomi";
-    else if (/pixel|nexus/.test(ua)) brand = "Google";
-
-    // attempt to extract model (best-effort and conservative)
-    try {
-        const m = ua.match(/(iphone\d+,\d+|pixel \d|sm-[a-z0-9\-]+|nexus [0-9]+)/i);
-        if (m && m[0]) model = m[0];
-    } catch (e) {
-        model = null;
-    }
-
-    // browser
-    let browser = "Other";
-    if (/edg\//.test(ua)) browser = "Edge";
-    else if (/chrome\//.test(ua) && !/edg\//.test(ua) && !/opr\//.test(ua)) browser = "Chrome";
-    else if (/safari\//.test(ua) && !/chrome\//.test(ua)) browser = "Safari";
-    else if (/firefox\//.test(ua)) browser = "Firefox";
-    else if (/opr\//.test(ua) || /opera\//.test(ua)) browser = "Opera";
-
-    return { type, os, brand, model, browser };
-}
-
 function trackAnalyticsEvent(name, params = {}) {
     try {
         if (typeof window.gtag === "function") {
@@ -132,12 +58,16 @@ function trackAnalyticsEvent(name, params = {}) {
 }
 
 async function sendEventToFirestore(eventType, extra = {}) {
-    const payload = buildBasePayload(eventType, extra);
+    if (!settings.endpoint || !settings.appCheckKey) return "analytics-only";
     try {
-        const docRef = await addDoc(collection(db, EVENT_COLLECTION), payload);
-        return docRef.id;
-    } catch (error) {
-        console.error(`// TRACKER Firebase write failed for ${eventType}:`, error);
+        const response = await fetch(settings.endpoint.replace(/\/orders$/, "/events"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...await appHeaders() },
+            body: JSON.stringify({ eventType, sessionId: generateSessionId(), pageViewed: extra.pageViewed }),
+            signal: AbortSignal.timeout(6000),
+        });
+        return response.ok ? "recorded" : null;
+    } catch {
         return null;
     }
 }

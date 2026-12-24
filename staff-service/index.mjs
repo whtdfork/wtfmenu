@@ -1,3 +1,4 @@
+import { eventRecord } from "./event.mjs";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getAppCheck } from "firebase-admin/app-check";
@@ -28,6 +29,12 @@ export const cafe = onRequest(options, async (req, res) => {
     );
     if (!process.env.CAFE_WEB_APP || token.appId !== process.env.CAFE_WEB_APP)
       return res.sendStatus(403);
+    if (req.path === "/events") {
+      const event = eventRecord(req.body, now);
+      await limit(db, "analytics:" + req.ip, 300, now);
+      await getFirestore().collection("customerEvents").add(event);
+      return res.status(204).end();
+    }
     if (req.path === "/orders") {
       await limit(db, "ip:" + req.ip, 60, now);
       await limit(db, "customer:" + req.body.phone, 8, now);
@@ -64,13 +71,11 @@ export const cafe = onRequest(options, async (req, res) => {
           : err.code?.toString().startsWith("auth/")
             ? 403
             : 400;
-    res
-      .status(status)
-      .json({
-        error:
-          err.message === "Review updated prices"
-            ? "Refresh menu to review prices"
-            : "Request declined. Check details and permissions.",
-      });
+    res.status(status).json({
+      error:
+        err.message === "Review updated prices"
+          ? "Refresh menu to review prices"
+          : "Request declined. Check details and permissions.",
+    });
   }
 });
