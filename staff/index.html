@@ -15,7 +15,7 @@
       </header>
       <p id="notice" role="status">Connecting…</p>
       <form id="login" hidden>
-        <h2>Staff sign in</h2>
+        <h2 id="heading">Staff Login</h2>
         <label
           >Email<input
             type="email"
@@ -28,12 +28,17 @@
             name="password"
             autocomplete="current-password"
             required /></label
-        ><button>Sign in</button>
+        ><button id="submitLogin">Sign in</button>
+        <button type="button" id="register">Create account</button>
+        <button type="button" id="reset">Reset password</button>
+        <a href="../admin/login.html">Admin Login</a>
+        <a href="../index.html">Menu</a>
       </form>
       <nav hidden id="nav">
         <button id="active">Open tickets</button
         ><button id="history">Today's history</button
         ><button id="report">Sales & stock</button
+        ><button id="team" hidden>Staff access</button
         ><button id="full">Full screen</button>
       </nav>
       <section id="cards"></section>

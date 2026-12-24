@@ -1,3 +1,4 @@
+import { manage, permitted, requestAccess } from "./access.mjs";
 import { verifiedApp } from "./verify-app.mjs";
 import { eventRecord } from "./event.mjs";
 import { initializeApp } from "firebase-admin/app";
@@ -49,15 +50,26 @@ export const cafe = onRequest(options, async (req, res) => {
       (req.get("Authorization") || "").replace(/^Bearer /, ""),
       true,
     );
-    const staff = (await db.doc("staff/" + user.uid).get()).data();
     if (
       !user.email_verified ||
-      !staff?.active ||
-      user.auth_time < Date.now() / 1000 - 43200
+      !user.email ||
+      !(user.auth_time >= Date.now() / 1000 - 43200)
     )
       return res.sendStatus(403);
-    if (staff.role === "owner" && !user.firebase.sign_in_second_factor)
-      return res.sendStatus(403);
+    if (req.body.action === "access") {
+      await limit(db, "access:" + user.uid, 20, now);
+      return res.json(await requestAccess(db, user, now));
+    }
+    const staff = (await db.doc("staff/" + user.uid).get()).data();
+    if (!permitted(user, staff)) return res.sendStatus(403);
+    if (
+      ["team", "approve", "pause", "suspend", "resume"].includes(
+        req.body.action,
+      )
+    ) {
+      if (staff.role !== "owner") return res.sendStatus(403);
+      return res.json(await manage(db, user, req.body, now));
+    }
     return res.json(
       await staffOperation(
         db,

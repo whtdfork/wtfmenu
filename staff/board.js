@@ -291,8 +291,36 @@ async function report() {
     );
   cards.replaceChildren(sales, stock);
 }
+async function renderTeam() {
+  const { members } = await api("team");
+  cards.replaceChildren();
+  if (!members.length) cards.append(el("p", "No staff requests yet."));
+  for (const m of members) {
+    const card = el("article", "");
+    card.append(
+      el("h3", m.email || m.uid),
+      el("p", (m.role || "Unassigned") + " · " + m.status),
+    );
+    const actions = el("div", "");
+    card.append(actions);
+    cards.append(card);
+    const change = (action, label, role) =>
+      control(actions, label, async () => {
+        if (!(await ask(label + " · " + m.email + "?", [], label))) return;
+        await api(action, { uid: m.uid, revision: m.revision, role });
+        await renderTeam();
+      });
+    if (["pending", "suspended"].includes(m.status)) {
+      for (const role of ["cashier", "cook", "display"])
+        change("approve", "Approve as " + role, role);
+    }
+    if (m.status === "active") change("pause", "Pause");
+    if (m.status === "paused") change("resume", "Resume");
+    if (m.status !== "suspended") change("suspend", "Suspend");
+  }
+}
 async function refresh(force = false) {
-  if (loading || (!force && (busy || view === "report"))) return;
+  if (loading || (!force && busy)) return;
   loading = true;
   try {
     const next = await api(
@@ -309,11 +337,12 @@ async function refresh(force = false) {
       $("role").textContent = board.role;
       $("nav").hidden = false;
       $("history").hidden = ["display", "cook"].includes(board.role);
-      $("report").hidden = board.role !== "owner";
+      $("team").hidden = $("report").hidden = board.role !== "owner";
       if ($(view).hidden) view = "active";
-      for (const k of ["active", "history", "report"])
+      for (const k of ["active", "history", "report", "team"])
         $(k).setAttribute("aria-pressed", k === view);
-      if (view === "report") await report();
+      if (view === "team") await renderTeam();
+      else if (view === "report") await report();
       else render();
       if (fresh) {
         document.title = "New ticket · Wht d Fork";
@@ -336,9 +365,7 @@ async function refresh(force = false) {
 }
 async function start() {
   if (!settings.endpoint || !settings.appCheckKey) {
-    notice(
-      "Staff service awaiting configuration. Live WhatsApp ordering remains available.",
-    );
+    location.replace("request.html");
     return;
   }
   const sdk =
@@ -348,11 +375,60 @@ async function start() {
   appHeaders = (await import("../order/check.js")).appHeaders;
   await sdk.setPersistence(auth, sdk.inMemoryPersistence);
   $("login").hidden = false;
-  notice("Use your verified staff account.");
-  $("login").onsubmit = async (e) => {
-    e.preventDefault();
-    const form = e.target;
+  const owner = new URLSearchParams(location.search).has("owner");
+  const form = $("login");
+  let creating = false;
+  $("register").hidden = owner;
+  function mode(create) {
+    creating = create;
+    $("heading").textContent = owner
+      ? "Admin Login"
+      : create
+        ? "Create account"
+        : "Staff Login";
+    $("submitLogin").textContent = create
+      ? "Send verification email"
+      : "Sign in";
+    $("register").textContent = create ? "Back to sign in" : "Create account";
+    form.password.autocomplete = create ? "new-password" : "current-password";
+    form.password.minLength = create ? 12 : 1;
+    form.password.value = "";
+    notice(
+      owner
+        ? "Owner access requires an authenticator code."
+        : create
+          ? "Use at least 12 characters. Verify your email and sign in to request approval."
+          : "Sign in after email verification to request or check access.",
+    );
+  }
+  mode(false);
+  $("register").onclick = () => mode(!creating);
+  $("reset").onclick = async () => {
+    if (!form.email.reportValidity()) return;
     try {
+      await sdk.sendPasswordResetEmail(auth, form.email.value.trim());
+    } catch {}
+    notice(
+      "If your account is eligible, check your inbox for reset instructions.",
+    );
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    $("submitLogin").disabled = true;
+    try {
+      if (creating) {
+        const { user } = await sdk.createUserWithEmailAndPassword(
+          auth,
+          form.email.value.trim(),
+          form.password.value,
+        );
+        await sdk.sendEmailVerification(user);
+        mode(false);
+        notice(
+          "Check your email. Verify the link, then sign in to request staff access.",
+        );
+        return;
+      }
       try {
         await sdk.signInWithEmailAndPassword(
           auth,
@@ -372,6 +448,30 @@ async function start() {
           sdk.TotpMultiFactorGenerator.assertionForSignIn(hint.uid, answer.otp),
         );
       }
+      if (!auth.currentUser.emailVerified) {
+        if (await ask("Email verification required", [], "Resend verification"))
+          await sdk.sendEmailVerification(auth.currentUser);
+        notice("Verify your email before requesting access.");
+        return;
+      }
+      const access = await api("access");
+      if (access.status !== "active") {
+        notice(
+          {
+            pending:
+              "Request received. Wait for owner approval, then sign in again.",
+            paused: "Access paused. Contact the owner.",
+            suspended: "Account suspended. Contact the owner.",
+          }[access.status] ||
+            "Access restricted. Check your account and sign in again.",
+        );
+        return;
+      }
+      if (owner && access.role !== "owner") {
+        notice("Use Staff Login for this account.");
+        return;
+      }
+      if (owner) view = "team";
       form.hidden = true;
       $("exit").hidden = false;
       idle = Date.now();
@@ -382,7 +482,7 @@ async function start() {
         return;
       }
       $("exit").onclick = logout;
-      for (const k of ["active", "history", "report"])
+      for (const k of ["active", "history", "report", "team"])
         $(k).onclick = () => {
           if (!loading) {
             view = k;
@@ -401,7 +501,9 @@ async function start() {
     } catch {
       notice("Sign-in failed. Check your account and authenticator.");
     } finally {
-      form.reset();
+      if (!board) await signOut(auth);
+      $("submitLogin").disabled = false;
+      form.password.value = "";
     }
   };
 }

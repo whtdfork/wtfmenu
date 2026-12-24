@@ -23,3 +23,11 @@ From staff-service run npm ci with Node 22, then npm test. Start a fresh local F
 ## Stock setup
 
 In Sales & stock set recipes with exact sheet identifiers and integer units. For example MENU-001 can use six veg-momo pieces. Use the same stock code across all products consuming it, including combos. Unit zero removes that mapping for future orders. Record opening, received, waste and physical closing counts in consistent units. Count snapshots are append-only and use today's consumption at count time. They are not locked daily closes. Variances can reflect incorrect recipes, unrecorded sales or waste. Review them before drawing conclusions.
+
+## Staff registration and approvals
+
+The public site uses a manual WhatsApp request until the staff API has been activated. A request does not create an account. Before enabling staff registration, secure the default Firestore collections, Storage and the existing admin portal. Confirm the named database IAM restrictions, email templates, authorized domains, App Check and email verification in staging. Configure a separate owner through trusted provisioning with active true, role owner and an enrolled authenticator. The owner must use MFA. No client can create an owner.
+
+With the service enabled, staff use staff/index.html to create a Firebase email/password account, follow the verification email and then sign in. The first verified login creates an inactive request. Owners follow Manage staff on admin/login.html and authenticate again. Confirm employee identity independently before assigning cashier, cook or display. Pause and suspension block new API requests. Resume preserves the role. Suspended accounts require a new role approval. Previous sessions remain invalid after reinstatement. These actions apply to the cafe API, not global Firebase Auth or unrelated menu editor claims. To remove an editor, revoke those claims separately. Access changes are recorded in accessHistory. The web app refreshes periodically. An offline screen can retain previously displayed tickets, so lock devices when unused.
+
+Run the account lifecycle test against a loopback emulator with FIRESTORE_EMULATOR_HOST=127.0.0.1:8899 node --test access.test.mjs. Browser signup tests intercept email and auth locally.

@@ -9,7 +9,7 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 url='http://127.0.0.1:%s/'%server.server_port
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
-    for role in ['cashier','cook','display','owner']:
+    for role in ['pending','cashier','cook','display','owner']:
         page=browser.new_page(viewport={'width':390,'height':844})
         page.set_default_timeout(4000)
         page.on('pageerror',lambda e: print(e))
@@ -17,14 +17,16 @@ with sync_playwright() as p:
             return lambda r:r.fulfill(content_type='application/javascript',body=source,headers={'Access-Control-Allow-Origin':'*'})
         page.route('https://**',lambda r:r.abort())
         page.route('**/order/settings.js',js("export const settings={endpoint:'/orders',appCheckKey:'test'}"))
-        page.route('**/firebase-auth.js',js('export const setPersistence=()=>{},signInWithEmailAndPassword=()=>{},signOut=()=>{}'))
-        page.route('**/firebase-config.js',js('export const auth={currentUser:{getIdToken:()=>"test"}}'))
+        page.route('**/firebase-auth.js',js('export const createUserWithEmailAndPassword=async()=>({user:{}}),sendEmailVerification=()=>{window.sent=true},setPersistence=()=>{},signInWithEmailAndPassword=()=>{},signOut=()=>{}'))
+        page.route('**/firebase-config.js',js('export const auth={currentUser:{emailVerified:true,getIdToken:()=>"test"}}'))
         page.route('**/order/check.js',js('export const appHeaders=()=>({})'))
         ticket=dict(id='test',orderId='WDF-20261224-001',mode='Pickup',table='',notes='<b>plain text</b>',status='accepted',items=[dict(name='Momos',category='Veg',quantity=1,unitPaise=8900)],paise=8900)
         def handle(r):
             payload=r.request.post_data_json
             action=payload['action']
-            if action=='board':r.fulfill(json=dict(role=role,orders=[ticket],day='2026-12-24'))
+            if action=='access':r.fulfill(json=dict(status='pending' if role=='pending' else 'active',role=role))
+            elif action=='team':r.fulfill(json=dict(members=[dict(email='staff@example.org',uid='abc',status='pending',revision=0)]))
+            elif action=='board':r.fulfill(json=dict(role=role,orders=[ticket],day='2026-12-24'))
             elif action=='report':r.fulfill(json=dict(totals=dict(cash=0,upi=0),payments=[],usage=[],counts=[],recipes={}))
             else:
                 if action=='verify':ticket.update(paid=True,method='cash')
@@ -32,9 +34,22 @@ with sync_playwright() as p:
                 r.fulfill(json={'ok':True})
         page.route(url+'staff',handle)
         page.goto(url+'staff/index.html')
+        if role=='pending':
+            page.click('#register')
+            page.fill('[name=email]','test@example.org')
+            page.fill('[name=password]','fake-test-only')
+            page.click('#submitLogin')
+            page.get_by_text('Check your email.',exact=False).wait_for()
+            assert page.evaluate('window.sent')
         page.fill('[name=email]','test@example.org')
         page.fill('[name=password]','dummy')
-        page.click('#login button')
+        page.click('#submitLogin')
+        if role=='pending':
+            page.get_by_text('Request received.',exact=False).wait_for()
+            assert not page.locator('#nav').is_visible()
+            print('signup and pending passed')
+            page.close()
+            continue
         page.wait_for_selector('article')
         assert page.locator('article b').count()==0
         assert page.evaluate('document.documentElement.scrollWidth')<=390
@@ -44,6 +59,8 @@ with sync_playwright() as p:
             page.get_by_text('Start cooking').click()
             page.get_by_text('Ready',exact=True).wait_for()
         if role=='owner':
+            page.click('#team')
+            page.get_by_text('Approve as cook').wait_for()
             page.click('#report')
             page.get_by_text('Stock counts').wait_for()
         if role=='cashier':

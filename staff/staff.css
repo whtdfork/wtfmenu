@@ -144,3 +144,20 @@ dialog::backdrop {
     margin: 3mm;
   }
 }
+#login button,
+#login a {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  text-align: center;
+}
+#login a {
+  color: #ffda8c;
+  padding: 8px;
+}
+#register,
+#reset {
+  background: transparent;
+  color: #ffda8c;
+  border: 1px solid #ffda8c70;
+}
