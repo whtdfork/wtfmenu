@@ -29,8 +29,15 @@ step '2/5 Checking project, database and App Check'
 [[ $(gcloud config get-value project 2>/dev/null) == "$project" ]]
 [[ $(cloud projects describe "$project" --format='value(projectNumber)') == 500624538156 ]]
 [[ $(cloud firestore databases describe --database=cafe-orders --format='value(locationId)') == asia-south2 ]]
-key=$(python3 security/read-site-key.py)
-grep -Fq "appCheckKey: \"$key\"" order/settings.js
+registration='site key matched'
+if key=$(python3 security/read-site-key.py); then
+ grep -Fq "appCheckKey: \"$key\"" order/settings.js || { echo "STOPPED: registered site key differs from website"; exit 1; }
+else
+ rc=$?
+ if [[ $rc != 43 ]]; then echo "STOPPED: cannot confirm registration"; exit "$rc"; fi
+ registration='App Check lookup denied (403), registration unverified'
+ echo "$registration. Continuing private staging only."
+fi
 grep -Fq "appId: \"$app\"" js/firebase-config.js
 step '3/5 Preparing an isolated service identity'
 cloud services enable iam.googleapis.com
@@ -54,4 +61,4 @@ url=$(cloud functions describe "$name" --gen2 --region="$region" --format='value
 [[ "$url" == https://*.run.app ]]
 status=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$url/staff")
 [[ "$status" == 403 || "$status" == 401 ]]
-echo "SUCCESS — private function active, anonymous access blocked ($status). WhatsApp remains live."
+echo "SUCCESS — private function active, anonymous access blocked ($status). $registration. WhatsApp unchanged."

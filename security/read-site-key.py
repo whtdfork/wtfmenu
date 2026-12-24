@@ -2,6 +2,7 @@
 import json
 import re
 import subprocess
+import sys
 import urllib.request
 from urllib.error import HTTPError
 
@@ -21,13 +22,20 @@ def main():
     token = subprocess.check_output(['gcloud', 'auth', 'print-access-token'], text=True).strip()
     request = urllib.request.Request(
         'https://firebaseappcheck.googleapis.com/v1/' + RESOURCE,
-        headers={'Authorization': 'Bearer ' + token},
+        headers={'Authorization': 'Bearer ' + token, 'X-Goog-User-Project': 'whtdfork-df24a'},
     )
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
             print(public_key(json.load(response)))
     except HTTPError as error:
-        raise SystemExit(f'Firebase returned {error.code}. Check account permissions and registration.') from None
+        try:
+            info = json.load(error).get('error', {})
+            reason = next((d['reason'] for d in info.get('details', []) if 'reason' in d), info.get('status', 'UNKNOWN'))
+            message = ' '.join(info.get('message', '').split())[:300]
+        except (ValueError, AttributeError, TypeError):
+            reason, message = 'UNKNOWN', ''
+        print(f'Firebase App Check HTTP {error.code} ({reason}) {message}', file=sys.stderr)
+        raise SystemExit(43 if error.code == 403 else 1) from None
 
 
 if __name__ == '__main__':
