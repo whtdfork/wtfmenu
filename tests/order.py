@@ -1,3 +1,4 @@
+import os
 from playwright.sync_api import sync_playwright
 from urllib.parse import unquote
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
@@ -8,10 +9,11 @@ server=ThreadingHTTPServer(('127.0.0.1',0),Quiet)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 url='http://127.0.0.1:%s/order.html'%server.server_port
 with sync_playwright() as p:
- b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+ b=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH","/usr/bin/chromium"),args=['--no-sandbox'])
  for width in [360,1280,320]:
   t=b.new_page(viewport={'width':width,'height':780});t.set_default_timeout(4000)
   errors=[];t.on('pageerror',lambda e: errors.append(str(e)))
+  t.route('https://**',lambda r:r.abort())
   if width==1280:t.route('https://docs.google.com/**',lambda r:r.fulfill(path='order/menu.csv',headers={'Access-Control-Allow-Origin':'*'}))
   else:t.route('https://docs.google.com/**',lambda r:r.abort())
   if width==320:
