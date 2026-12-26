@@ -630,9 +630,10 @@ async function start() {
   }
   const sdk =
     await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js");
-  auth = (await import("../js/firebase-config.js")).auth;
+  auth = (await import("./firebase-config.js")).auth;
   signOut = sdk.signOut;
-  appHeaders = (await import("../order/check.js")).appHeaders;
+  const { getAppCheckToken } = await import("./firebase-config.js");
+  appHeaders = async () => ({ "X-Firebase-AppCheck": await getAppCheckToken() });
   await sdk.setPersistence(auth, sdk.browserLocalPersistence);
   await auth.authStateReady();
   install().catch(() => {});
