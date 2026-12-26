@@ -1,6 +1,5 @@
 // js/menu-loader.js
-import { db } from "./firebase-config.js";
-import { doc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+let db, doc, getDoc, onSnapshot;
 
 // DOM Containers
 const menuContainer = document.getElementById("dynamicMenuContainer");
@@ -378,20 +377,9 @@ function listenForMenuUpdates() {
         return;
     }
 
-    let hasReceivedSnapshot = false;
-
-    // Fallback safety timer if Firestore is unreachable in offline/restricted environments
-    const fallbackTimer = setTimeout(() => {
-        if (!hasReceivedSnapshot && currentPages.length === 0) {
-            console.warn("// Live menu timed out; rendering local menu sheets.");
-            renderPages(legacyMenuImages);
-        }
-    }, 3500);
-
     const menuDocRef = doc(db, "menu", "dynamic_cards");
 
     onSnapshot(menuDocRef, (docSnap) => {
-        hasReceivedSnapshot = true;
         clearTimeout(fallbackTimer);
 
         if (docSnap.exists() && Array.isArray(docSnap.data().pages)) {
@@ -411,15 +399,26 @@ function listenForMenuUpdates() {
             renderPages(legacyMenuImages);
         }
     }, (error) => {
-        hasReceivedSnapshot = true;
         clearTimeout(fallbackTimer);
         console.error("// Error fetching live menu updates; using local fallback:", error);
         renderPages(legacyMenuImages);
     });
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-    initLightboxEvents();
+// Start independently of the Firebase SDK and of DOMContentLoaded timing.
+const fallbackTimer = setTimeout(() => renderPages(legacyMenuImages), 1500);
+initLightboxEvents();
+async function startLiveMenu() {
+    const [config, store] = await Promise.all([
+        import("./firebase-config.js"),
+        import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js")
+    ]);
+    db = config.db;
+    ({ doc, getDoc, onSnapshot } = store);
     syncOfferBanner();
     listenForMenuUpdates();
+}
+startLiveMenu().catch(() => {
+    clearTimeout(fallbackTimer);
+    renderPages(legacyMenuImages);
 });
