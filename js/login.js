@@ -4,7 +4,7 @@
 import { auth } from "./firebase-config.js";
 
 // 2. Import Firebase Authentication methods from the Web SDK
-import { signInWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+import { signInWithEmailAndPassword, onAuthStateChanged, getMultiFactorResolver, TotpMultiFactorGenerator } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
 // DOM Elements
 const loginForm = document.getElementById("loginForm");
@@ -40,9 +40,17 @@ loginForm.addEventListener("submit", async (e) => {
 
     try {
         // Authenticate with Firebase using email & password
-        const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        console.log("Login successful for user:", userCredential.user.email);
-        
+        try {
+            await signInWithEmailAndPassword(auth, email, password);
+        } catch (error) {
+            if (error.code !== "auth/multi-factor-auth-required") throw error;
+            const resolver = getMultiFactorResolver(auth, error);
+            const hint = resolver.hints.find(h => h.factorId === "totp");
+            if (!hint) throw error;
+            const code = window.prompt("Enter your authenticator code");
+            if (!code) throw error;
+            await resolver.resolveSignIn(TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code.trim()));
+        }
         // Successful login will trigger onAuthStateChanged above and redirect to admin panel
     } catch (error) {
         console.error("Login Error:", error.code, error.message);
