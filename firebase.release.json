@@ -1,0 +1,7 @@
+{
+  "firestore": [
+    {"database":"(default)","rules":"security/default.firestore.rules"},
+    {"database":"cafe-orders","rules":"staff-service/firestore.rules"}
+  ],
+  "storage":{"rules":"staff-service/storage.proposed.rules"}
+}

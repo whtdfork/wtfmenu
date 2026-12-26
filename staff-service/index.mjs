@@ -18,8 +18,14 @@ const options = {
   maxInstances: 3,
   timeoutSeconds: 30,
 };
-export const cafe = onRequest(options, async (req, res) => {
+export const cafe = onRequest(options, handleRequest);
+export async function handleRequest(req, res) {
   res.set("Cache-Control", "no-store");
+  if (process.env.STAFF_ONLY === "true") {
+    if (req.path === "/health" && req.method === "GET")
+      return res.json({ staff: true });
+    if (req.path !== "/staff") return res.sendStatus(404);
+  }
   if (
     req.method !== "POST" ||
     !req.is("application/json") ||
@@ -109,7 +115,7 @@ export const cafe = onRequest(options, async (req, res) => {
           : "Request declined. Check details and permissions.",
     });
   }
-});
+}
 
 // Separate trigger so delivery failures never block a sale.
 export const ticketAlert = onDocumentWritten(

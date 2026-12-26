@@ -2,7 +2,7 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function editor() {
-      return request.auth != null && request.auth.token.menuEditor == true;
+      return request.auth != null && request.auth.token.email_verified == true && request.auth.token.menuEditor == true;
     }
     function media() {
       return request.resource.size < 25 * 1024 * 1024

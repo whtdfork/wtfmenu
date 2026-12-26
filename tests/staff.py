@@ -16,7 +16,7 @@ with sync_playwright() as p:
         def js(source):
             return lambda r:r.fulfill(content_type='application/javascript',body=source,headers={'Access-Control-Allow-Origin':'*'})
         page.route('https://**',lambda r:r.abort())
-        page.route('**/order/settings.js',js("export const settings={endpoint:'/orders',appCheckKey:'test'}"))
+        page.route('**/order/settings.js',js("export const settings={staffEndpoint:'/staff',endpoint:'',appCheckKey:'test'}"))
         page.route('**/firebase-auth.js',js('export const createUserWithEmailAndPassword=async()=>({user:{}}),sendEmailVerification=()=>{window.sent=true},setPersistence=()=>{},onAuthStateChanged=()=>{},signInWithEmailAndPassword=a=>{localStorage.session="yes";a.currentUser=a.user},signOut=a=>{delete localStorage.session;a.currentUser=null}'))
         page.route('**/firebase-config.js',js('const user={uid:"u",emailVerified:true,getIdToken:()=>"test",getIdTokenResult:()=>({claims:{auth_time:Date.now()/1000-(window.age||0)}})}; export const auth={user,currentUser:localStorage.session?user:null,authStateReady:()=>{}}'))
         page.route('**/order/check.js',js('export const appHeaders=()=>({})'))
@@ -34,6 +34,7 @@ with sync_playwright() as p:
                 if action=='prepare':ticket.update(status='preparing')
                 r.fulfill(json={'ok':True})
         page.route(url+'staff',handle)
+        page.route(url+'health',lambda r:r.fulfill(json={'staff':True}))
         page.goto(url+'staff/index.html')
         if role=='pending':
             page.click('#register')

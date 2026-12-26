@@ -30,7 +30,17 @@ test(
     try {
       await db
         .doc("staff/" + owner.uid)
-        .create({ role: "owner", active: true });
+        .create({
+          role: "owner",
+          active: true,
+          email: owner.email,
+          status: "active",
+        });
+      assert.equal(
+        (await requestAccess(db, { ...owner, firebase: {} }, now)).status,
+        "enroll",
+      );
+      assert.equal((await requestAccess(db, owner, now)).status, "active");
       await assert.rejects(
         requestAccess(db, { ...u, email_verified: false }, now),
       );

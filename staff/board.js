@@ -84,7 +84,9 @@ async function monitor() {
     // A long-running confirmation dialog must not postpone access checks.
     if (busy && !loading && !stopped && navigator.onLine) {
       api("board", { day: board.day, role: board.role, version: board.version })
-        .then(result => { if (!result.unchanged) pending = true; })
+        .then((result) => {
+          if (!result.unchanged) pending = true;
+        })
         .catch(() => connectivity(false));
     } else tick();
   }, 30000);
@@ -201,7 +203,7 @@ async function api(action, fields = {}) {
   )
     throw Error();
   const response = await fetch(
-    settings.endpoint.replace(/\/orders$/, "/staff"),
+    settings.staffEndpoint || settings.endpoint.replace(/\/orders$/, "/staff"),
     {
       method: "POST",
       headers: {
@@ -607,7 +609,22 @@ async function refresh(force = false) {
   }
 }
 async function start() {
-  if (!settings.endpoint || !settings.appCheckKey) {
+  if (settings.staffEndpoint) {
+    try {
+      const response = await fetch(
+        settings.staffEndpoint.replace(/staff$/, "health"),
+        { cache: "no-store", signal: AbortSignal.timeout(12000) },
+      );
+      if (!(await response.json()).staff) throw Error();
+    } catch {
+      location.replace("request.html");
+      return;
+    }
+  }
+  if (
+    (!settings.staffEndpoint && !settings.endpoint) ||
+    !settings.appCheckKey
+  ) {
     location.replace("request.html");
     return;
   }
@@ -718,6 +735,35 @@ async function start() {
       return;
     }
     const access = await api("access");
+    if (access.status === "enroll") {
+      const factor = sdk.multiFactor(auth.currentUser);
+      if (factor.enrolledFactors.length)
+        return notice("Sign in again with your authenticator.");
+      const secret = await sdk.TotpMultiFactorGenerator.generateSecret(
+        await factor.getSession(),
+      );
+      try {
+        const answer = await ask(
+          "Add this private setup key to your authenticator for Wht d Fork. Never share it. " +
+            secret.secretKey,
+          [["code", "Six-digit code"]],
+          "Link authenticator",
+        );
+        if (answer) {
+          await factor.enroll(
+            sdk.TotpMultiFactorGenerator.assertionForEnrollment(
+              secret,
+              answer.code.trim(),
+            ),
+            "Wht d Fork",
+          );
+          notice("Authenticator linked. Sign in again with a fresh code.");
+        }
+      } finally {
+        $("title").textContent = "";
+      }
+      return;
+    }
     if (access.status !== "active") {
       notice(
         {

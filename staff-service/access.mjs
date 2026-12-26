@@ -18,6 +18,14 @@ export async function requestAccess(db, user, now) {
     if (current) {
       if (permitted(user, current))
         return { status: "active", role: current.role };
+      if (
+        current.role === "owner" &&
+        current.active &&
+        current.status === "active" &&
+        current.email === user.email &&
+        !user.firebase?.sign_in_second_factor
+      )
+        return { status: "enroll" };
       return {
         status: ["pending", "paused", "suspended"].includes(current.status)
           ? current.status
