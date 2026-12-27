@@ -1,0 +1,25 @@
+plugins {
+    kotlin("multiplatform") version "2.1.20"
+    kotlin("plugin.compose") version "2.1.20"
+    id("org.jetbrains.compose") version "1.8.0"
+}
+
+kotlin {
+    jvm("desktop")
+    if (System.getProperty("os.name").startsWith("Mac")) {
+        listOf(iosArm64(), iosSimulatorArm64(), iosX64()).forEach {
+            it.binaries.framework { baseName = "Crew"; isStatic = true }
+        }
+    }
+    sourceSets {
+        commonMain.dependencies {
+            implementation(compose.material3)
+            implementation(compose.foundation)
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
+        }
+        commonTest.dependencies { implementation(kotlin("test")) }
+        named("desktopMain") { dependencies { implementation(compose.desktop.currentOs) } }
+    }
+}
+
+compose.desktop { application { mainClass = "MainKt" } }
