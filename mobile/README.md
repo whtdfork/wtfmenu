@@ -30,7 +30,7 @@ Central, Gradle and the plugin portal.
   run `./gradlew -Pandroid :android:installDebug` and open Wht D Fork · Preview.
   In Android Studio open mobile with ANDROID_HOME set and select android.
 * iOS — on a Mac with Xcode 16, iOS 16+ simulator, XcodeGen 2.42.0 and the JDK
-  available to Xcode, run `./gradlew iosSimulatorArm64Test` on Apple Silicon
+  available to Xcode, run `./ios/gradle21 iosSimulatorArm64Test` on Apple Silicon
   (iosX64Test on Intel), then `cd ios && xcodegen generate && open CrewPreview.xcodeproj`.
   Choose CrewPreview and a simulator, then Run. The pre-build script runs
   embedAndSignAppleFrameworkForXcode. Device signing is outside this preview.
@@ -91,6 +91,16 @@ flows are outside staff/editor access. No mobile controls grant those rights.
 6. Run native denial, expiry, reconnect and stale-write tests on both targets,
    then staging write/readback in the web UI, protected media tests, print,
    notification and legacy TV regression checks. Keep production disconnected.
+
+## Native QA
+
+[Preview run 52158060095](https://github.com/whtdfork/wtfmenu/actions/runs/52158060095)
+tested 3c3eec5. The shared Android compilation ran, but the launcher rejected Java
+8 versus Kotlin 21 targets. Both launcher targets now request JVM 17.
+On macOS JAVA_HOME was empty and Gradle failed with 25.0.5.1. The simulator
+test command and Xcode build phase now use ios/gradle21 to require a registered
+JDK 21. Regenerate the Xcode project after pulling. Neither fix has been
+verified on a native runner yet. No app launched.
 
 ## Verification on Linux
 

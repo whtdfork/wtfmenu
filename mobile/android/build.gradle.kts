@@ -6,6 +6,10 @@ plugins {
 android {
     namespace = "in.whtdfork.crew"
     compileSdk = 35
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
     defaultConfig {
         applicationId = "in.whtdfork.crew.preview"
         minSdk = 26
@@ -14,6 +18,11 @@ android {
         versionName = "0.1"
     }
     buildFeatures { compose = true }
+}
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
 dependencies {
     implementation(project(":"))
