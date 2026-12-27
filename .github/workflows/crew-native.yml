@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   android:
-    if: github.event.before == 'e061f626de88eea133064c0d379c8bd7ca9f3bb0' && github.repository == 'whtdfork/wtfmenu'
+    if: github.event.before == '1defb30e4df28544de45f49f1049b9885eb429ac' && github.repository == 'whtdfork/wtfmenu'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -27,15 +27,20 @@ jobs:
         run: ./gradlew -Pandroid -PcompileStagingProviders=true :android:assembleDebug
       - name: Install API 34 image under existing SDK licenses and launch preview
         run: |
-          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           if [[ -e /dev/kvm && ! -w /dev/kvm ]]; then sudo setfacl -m "u:$USER:rw" /dev/kvm; fi
           test -w /dev/kvm
           package='system-images;android-34;default;x86_64'
-          sdkmanager --install 'emulator' "$package" </dev/null
+          sdkmanager --install 'platform-tools' 'emulator' "$package" </dev/null
           echo no | avdmanager create avd -n crew -k "$package"
+          emulator -list-avds
+          adb start-server
           emulator -avd crew -no-window -no-audio -no-snapshot -gpu swiftshader_indirect &
           timeout 240 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
           adb install mobile/android/build/outputs/apk/debug/android-debug.apk
           adb shell am start -W -n in.whtdfork.crew.preview/crew.MainActivity
           sleep 5
