@@ -23,7 +23,8 @@ interface StaffTransport {
     suspend fun post(path: String, headers: Map<String, String>, body: String): Pair<Int, String>
 }
 
-data class Page(val id: String, val title: String, val url: String)
+data class Page(val id: String, val title: String, val url: String,
+                val storagePath: String = "", val uploadedBy: String = "", val uploadedAt: String = "")
 data class Site(val settings: Map<String, String>, val pages: List<Page>,
                 val moment: Map<String, String>, val events: Map<String, Int>)
 sealed interface Edit {

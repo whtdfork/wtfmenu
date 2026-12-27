@@ -2,6 +2,7 @@ package crew
 
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
+import kotlinx.serialization.json.*
 
 class SessionTest {
     private val api = Preview()
@@ -9,6 +10,21 @@ class SessionTest {
     private fun login(name: String, check: String = "fixture", verified: Boolean = true,
                       factor: Boolean = true, editor: Boolean = false) =
         Session(api, api, Identity("demo-$name",check,verified,100,editor,factor)) { time }
+
+    @Test fun websiteContracts() {
+        val settings = Edit.Settings(mapOf("Instagram" to "sample","phone" to "demo")).merge()
+        assertTrue(settings.stampUpdated)
+        assertEquals("sample",settings.fields.getValue("socials").jsonObject.field("Instagram"))
+        val pages = Edit.Pages(listOf(Page("a","Tea","url","menu/a.png"))).merge().fields.rows("pages")
+        assertEquals("menu/a.png",pages.single().field("storagePath"))
+        assertEquals(JsonPrimitive(0),pages.single()["order"])
+        val moment = Edit.Moment(mapOf("appliedPages" to "a, b","isActive" to "false","duration" to "500")).merge("current")
+        assertEquals("moments/current",moment.path)
+        assertEquals(JsonPrimitive(false),moment.fields["isActive"])
+        assertEquals(JsonPrimitive(500),moment.fields["duration"])
+        assertEquals(2,moment.fields.getValue("appliedPages").jsonArray.size)
+        assertFailsWith<Denied> { Edit.Settings(mapOf("menuEditor" to "true")).merge() }
+    }
 
     @Test fun deniedIdentities() = runTest {
         for (s in listOf(login("cook",""), login("cook",verified=false), login("unknown"),

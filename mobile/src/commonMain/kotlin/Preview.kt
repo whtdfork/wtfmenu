@@ -30,13 +30,16 @@ class Preview : StaffTransport, Website {
     }
     override suspend fun save(identity: Identity, edit: Edit) {
         read(identity)
+        val patch = edit.merge("everyday-welcome").fields
         site = when (edit) {
-            is Edit.Settings -> site.copy(settings = site.settings + edit.fields)
+            is Edit.Settings -> site.copy(settings = site.settings + patch.form())
             is Edit.Pages -> {
-                guard(edit.pages.size <= 10)
-                site.copy(pages = edit.pages.toList())
+                site.copy(pages = patch.rows("pages").map {
+                    Page(it.field("id"),it.field("title"),it.field("url"),it.field("storagePath"),
+                        it.field("uploadedBy"),it.field("uploadedAt"))
+                })
             }
-            is Edit.Moment -> site.copy(moment = site.moment + edit.fields)
+            is Edit.Moment -> site.copy(moment = site.moment + patch.form())
         }
     }
     override suspend fun post(path: String, headers: Map<String,String>, body: String): Pair<Int,String> {
