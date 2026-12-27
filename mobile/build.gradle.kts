@@ -1,10 +1,23 @@
 plugins {
+    id("com.android.application") version "8.9.1" apply false
+    id("com.android.library") version "8.9.1" apply false
     kotlin("multiplatform") version "2.1.20"
     kotlin("plugin.compose") version "2.1.20"
     id("org.jetbrains.compose") version "1.8.0"
 }
 
+val withAndroid = findProject(":android") != null
+if (withAndroid) {
+    apply(plugin = "com.android.library")
+    extensions.configure<com.android.build.gradle.LibraryExtension> {
+        namespace = "in.whtdfork.shared"
+        compileSdk = 35
+        defaultConfig { minSdk = 26 }
+    }
+}
+
 kotlin {
+    if (withAndroid) androidTarget()
     jvm("desktop")
     if (System.getProperty("os.name").startsWith("Mac")) {
         listOf(iosArm64(), iosSimulatorArm64(), iosX64()).forEach {
