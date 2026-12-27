@@ -1,0 +1,104 @@
+# Wht D Fork Crew
+
+**Local development preview only.** Android, iOS and the JVM test host share
+`CrewApp`. Every sign-in uses an explicit sample identity. No password fields,
+network adapter, production configuration, persistent session or queued writes.
+Closing the process resets data. Android activity recreation can also reset it.
+The Android manifest requests no network permission. Use synthetic input only.
+
+Based on [the Dec 26 candidate](../security/CANDIDATE-DEC26.md) at
+`5746e7e2610ce95006651a1cb5dec3ff80a89496`. All changes are under mobile.
+
+## Run
+
+Check out `feature/crew-kmp`, enter `mobile` and set JAVA_HOME to a full JDK 21.
+The wrapper uses Gradle 8.11.1. First sync needs access to Google Maven, Maven
+Central, Gradle and the plugin portal.
+
+* Linux/macOS JVM — `./gradlew desktopTest` (headless) or `./gradlew run`
+  in a graphical session. Test reports appear at `build/reports/tests/desktopTest/index.html`.
+* Android — use an existing licensed Android SDK with API 35, build-tools 35.0.0
+  and platform-tools. Export ANDROID_HOME pointing to the SDK or set sdk.dir
+  in local.properties and pass -Pandroid. Run
+  `./gradlew -Pandroid :android:assembleDebug`. The APK is
+  `android/build/outputs/apk/debug/android-debug.apk`. On a test emulator API 26+
+  run `./gradlew -Pandroid :android:installDebug` and open Wht D Fork · Preview.
+  In Android Studio open mobile with ANDROID_HOME set and select android.
+* iOS — on a Mac with Xcode 16, iOS 16+ simulator, XcodeGen 2.42.0 and the JDK
+  available to Xcode, run `./gradlew iosSimulatorArm64Test` on Apple Silicon
+  (iosX64Test on Intel), then `cd ios && xcodegen generate && open CrewPreview.xcodeproj`.
+  Choose CrewPreview and a simulator, then Run. The pre-build script runs
+  embedAndSignAppleFrameworkForXcode. Device signing is outside this preview.
+  The Xcode project is generated locally. Edit project.yml and Crew.swift directly.
+
+Try Staff → cook → Accept → Confirm. Sign out, sign in as cashier, verify
+a sample cash payment, and check Sales. Test offline hides the workspace until
+Reconnect. In Admin, owner must be denied. Choose editor, change Offer, save and
+check Overview. Keep the process alive across sign-outs to share demo changes.
+
+## Source and parity
+
+| Website source and behavior | Shared preview | Remaining work |
+| --- | --- | --- |
+| staff/board.js and js/login.js — email/password, registration, verification, owner TOTP enrollment/challenge, staff access, sign-out | Sample accounts, pending, status messages, independent editor/owner gates, 12-hour shift, sign-out | Native Firebase Auth, signup/verification, MFA, secure SDK session lifecycle, refresh and revocation |
+| staff/board.js and staff-service/service.mjs — role-filtered board and history | Orders, kitchen prices hidden, display read-only, manual refresh, offline lock and reconnect | Activity listener, timed refresh, ticket age, foreground/wake behavior |
+| staff-service/orders.mjs — order operations | Accept, request change, reject, restore/cancel, prepare, ready, decline, verify cash/UPI, paid handover, sample contact, history and KOT/slip/receipt previews | Staging validation, duplicate payment error UX, audited contact, actual KOT/slip/receipt printing |
+| staff/board.js — daily report, recipes and stock | Cash/UPI payments, usage rows, count and variance, recipe units, owner only stock | Authoritative IST day, recipe snapshots/usage and counts depend on server. Fixture arithmetic omits consumption |
+| staff-service/access.mjs — team management | Owner list, approve cook/cashier/display, pause/resume/suspend, revision checks | Real revocation, audit and concurrency. Demo member independent of login samples |
+| staff/sw.js, alerts.mjs, board.js — reminders, push, install/update | Native launchers | Notifications, token lifecycle, sound, update and device testing |
+| js/admin.js — dashboard and customerEvents | Menu count, active moment, offer, sample opens, views, unique sessions, page and device/OS counts by period | Server queries, timezone boundaries, browser, screen size and brand detail |
+| js/admin.js — settings/site_settings | Offer, address, phone, email, WhatsApp, map and three social links | Protected Firestore merge with server timestamp |
+| js/components/dynamic-menu.js — menu/dynamic_cards | Add, title, URL, reorder, remove, ten-page limit, metadata preserved | Image picker, upload, replacement, deletion and cleanup |
+| js/moments.js — moments | Title, subtitle, theme, duration, image/audio/Lottie URLs, comma-separated page IDs or all pages, text preview, activate/deactivate | Query existing moment ID, media picker, rendered preview, save while inactive. Video input exists in HTML but is absent from getAdminFormValues |
+| js/components/firebase-files.js, moments-media.js, moments-media-picker.js and modal.js | URL fields only | File listing/upload/delete, copy URL, gallery/modal. Both file tools use moments/. Proposed Storage rule media types exclude JSON. Review before integration |
+
+TV claims, public orders, customer event submission, QR, checkout and WhatsApp
+flows are outside staff/editor access. No mobile controls grant those rights.
+
+## Integration gates
+
+1. Keep the [release checklist](../security/STAFF-RELEASE-CHECKLIST.md). The last
+   recorded staff health response was 404. The planned Jan 2 owner session is
+   read-only inspection of project identity, HTTP function, ticketAlert, named
+   database, rules and App Check. No deployment or rule changes are implied.
+2. Only after approval use an isolated staging project, registered test apps and
+   synthetic identities. staff-service/verify-app.mjs checks the exact CAFE_WEB_APP
+   app ID. Native attestations cannot currently pass. Resolve native app allowlisting
+   with the owner before enabling network access. Never impersonate the web app.
+3. Replace Preview at the composition root with native SDK identity and repository
+   adapters. Never connect a sample identity to a network transport. Use Firebase
+   SDK credential storage, re-fetch ID and App Check tokens, verify auth_time,
+   email_verified and owner second factor, clear on logout or revocation, and
+   recheck on foreground. Never log tokens, contacts or payment references.
+4. StaffTransport must POST only to the approved staging cafe function /staff
+   (asia-south1), with a 12-second timeout, no redirects and no automatic write
+   retries. Session supplies the candidate JSON and headers. access can create
+   a pending record. Server authorization runs on every operation against
+   cafe-orders. Only the approved activity signal may be read directly.
+   ticketAlert is separately configured in asia-south2.
+5. Website must use the default database. Require verified menuEditor=true,
+   enforced App Check and a protected server-only read such as customerEvents
+   before displaying admin. Enforce authorization on every write via reviewed
+   deployed Firestore and Storage rules. Public settings reads prove nothing.
+   security/default.firestore.rules and staff-service/storage.proposed.rules are
+   drafts. The current website auth redirect alone does not prove enforcement.
+   Documents.kt maps merge fields. Stamp lastUpdated server-side, use actual
+   moment IDs, and preserve existing asset metadata. Never infer editor from owner.
+6. Run native denial, expiry, reconnect and stale-write tests on both targets,
+   then staging write/readback in the web UI, protected media tests, print,
+   notification and legacy TV regression checks. Keep production disconnected.
+
+## Verification on Linux
+
+* Gradle 8.11.1, Corretto 21.0.13.1, Kotlin 2.1.20, Compose 1.8.0.
+  desktopTest passed 10 tests. Seven cover contracts, role boundaries,
+  offline recovery, session lifetime, revision and editor writes. One drives
+  Session over loopback HTTP using a test-only JVM transport. Two drive CrewApp
+  through Compose semantics, including owner team controls and offer editing.
+* Node 24.24.0 (production targets Node 22). From staff-service after npm ci,
+  `node --test orders.test.mjs access.test.mjs verify-app.test.mjs alerts.test.mjs push.test.mjs`
+  passed eight tests. One Firestore emulator access test skipped.
+  From repository root, `python3 tests/release_readiness.py` passed six synthetic checks.
+* Android Gradle configuration reached the SDK lookup. No licensed Android SDK
+  in this environment, so no APK or Android runtime verification. No macOS,
+  Xcode, live Firebase, real attestation, staging accounts or device tests.
