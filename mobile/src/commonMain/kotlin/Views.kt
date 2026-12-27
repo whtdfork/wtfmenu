@@ -154,6 +154,7 @@ fun Editor(screen: String, site: Site, submit: Submit) {
                 Text(site.settings["announcement"].orEmpty())
             }
             Panel {
+                if (site.events.isEmpty()) { Text("Activity unavailable"); return@Panel }
                 Title("Sample activity")
                 var period by remember { mutableStateOf("Today") }
                 Choices(periods,period) { period = it }

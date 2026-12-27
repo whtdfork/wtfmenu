@@ -25,6 +25,13 @@ kotlin {
         }
     }
     sourceSets {
+        val httpTargets = if (withAndroid) listOf("desktopMain", "androidMain") else listOf("desktopMain")
+        httpTargets.forEach { target ->
+            named(target) {
+                kotlin.srcDir("src/jvmHttp/kotlin")
+                dependencies { implementation("com.squareup.okhttp3:okhttp:4.12.0") }
+            }
+        }
         commonMain.dependencies {
             implementation(compose.material3)
             implementation(compose.foundation)

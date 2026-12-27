@@ -61,14 +61,25 @@ data class Ticket(val id: String, val number: String, val status: String, val pa
 data class Board(val day: String, val role: Role, val tickets: List<Ticket>)
 
 class Session(private val staff: StaffTransport, private val web: Website,
-              private val identity: Identity, private val now: () -> Long) {
+              private val identity: Identity,
+              private val onClose: () -> Unit = {}, private val checkActive: () -> Unit = {}, private val now: () -> Long) {
     private var closed = false
     private var role: Role? = null
     private var admin = false
-    fun close() { closed = true; role = null; admin = false }
+    fun close() {
+        if (closed) return
+        closed = true; role = null; admin = false
+        onClose()
+    }
     fun validate() {
         guard(!closed)
-        identity.validate(now())
+        try {
+            checkActive()
+            identity.validate(now())
+        } catch (e: Denied) {
+            close()
+            throw e
+        }
     }
     private suspend fun call(action: String, fields: JsonObjectBuilder.() -> Unit = {}): JsonObject {
         validate()
@@ -116,7 +127,7 @@ class Session(private val staff: StaffTransport, private val web: Website,
     suspend fun board(): Board {
         val current = role ?: throw Denied()
         val result = call("board")
-        guard(result.field("role") == current.name)
+        if (result.field("role") != current.name) { close(); throw Denied() }
         val sales = current == Role.owner || current == Role.cashier
         return Board(result.field("day"), current, result.rows("orders").map { o ->
             Ticket(o.field("id"), o.field("orderId"), o.field("status"),

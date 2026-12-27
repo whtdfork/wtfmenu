@@ -47,8 +47,8 @@ fun Choices(labels: List<String>, selected: String, choose: (String) -> Unit) {
 typealias Submit = (suspend Session.() -> Unit) -> Unit
 
 @Composable
-fun CrewApp() {
-    val api = remember { Preview() }
+fun CrewApp(staging: StagingLogin? = null) {
+    val api = remember(staging) { if (staging == null) Preview() else null }
     val clock = remember { TimeSource.Monotonic.markNow() }
     fun now() = 1L + clock.elapsedNow().inWholeSeconds
     var session by remember { mutableStateOf<Session?>(null) }
@@ -67,12 +67,15 @@ fun CrewApp() {
         session = null; board = null; site = null; team = emptyList(); report = null
         offline = false; error = message
     }
-    fun run(s: Session, operation: suspend Session.() -> Unit) {
+    fun run(open: suspend () -> Session, operation: suspend Session.() -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
+            var opened: Session? = null
             try {
                 error = ""
+                val s = open()
+                opened = s
                 s.operation()
                 if (portal == Portal.Admin) site = s.site()
                 else {
@@ -85,14 +88,23 @@ fun CrewApp() {
                 session = s; offline = false
             } catch (e: CancellationException) { throw e }
               catch (e: Denied) { exit(e.detail) }
-              catch (e: Offline) {
+              catch (e: Conflict) {
+                offline = session != null
+                error = "Request rejected or stale. Refresh and check the current record."
+              } catch (e: Offline) {
                 offline = session != null
                 error = "Connection lost. Refresh before making changes. Nothing is queued."
               } catch (e: Exception) {
                 println("Crew • request failed • " + e::class.simpleName)
                 exit("Could not verify the response. Sign in again.")
-              } finally { busy = false }
+              } finally {
+                if (opened !== session) opened?.close()
+                busy = false
+            }
         }
+    }
+    DisposableEffect(staging) {
+        onDispose { session?.close() }
     }
     val active = session
     LaunchedEffect(active) {
@@ -108,7 +120,7 @@ fun CrewApp() {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Title("Wht D Fork")
-                        Text("PREVIEW   /   " + (board?.role?.name ?: portal.name).uppercase(),
+                        Text((if (staging == null) "PREVIEW   /   " else "STAGING   /   ") + (board?.role?.name ?: portal.name).uppercase(),
                             style = MaterialTheme.typography.labelMedium)
                     }
                     if (active != null) TextButton({ exit() }, enabled = !busy) { Text("Sign out") }
@@ -121,25 +133,43 @@ fun CrewApp() {
                         verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Spacer(Modifier.height(12.dp))
                         Title("Start your shift")
-                        Text("Practice with sample accounts. Changes stay here until you close the app.")
+                        Text(if (staging == null) "Practice with sample accounts. Changes stay here until you close the app."
+                            else "Authorized staging accounts only. Use synthetic data.")
                         Choices(listOf("Staff","Admin"),portal.name) { portal = Portal.valueOf(it); error = "" }
                         Panel {
                             Text(if (portal == Portal.Admin) "Website access" else "Staff login")
+                            if (staging != null) {
+                                var email by remember(portal) { mutableStateOf("") }
+                                var password by remember(portal) { mutableStateOf("") }
+                                OutlinedTextField(email,{ email = it },singleLine = true,label = { Text("Email") })
+                                OutlinedTextField(password,{ password = it },singleLine = true,
+                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                                    label = { Text("Password") })
+                                Action("Sign in",email.isNotBlank() && password.isNotBlank()) {
+                                    val secret = password
+                                    password = ""
+                                    screen = if (portal == Portal.Admin) "Overview" else "Orders"
+                                    run({ staging.login(portal,email.trim(),secret) }) {}
+                                }
+                                return@Panel
+                            }
                             val people = if (portal == Portal.Admin) listOf("editor","owner")
                                 else listOf("cook","cashier","display","owner","pending")
                             people.forEach { user ->
                                 Action("Sign in as " + user) {
                                     screen = if (portal == Portal.Admin) "Overview" else "Orders"
                                     val auth = Identity("demo-$user","fixture",true,now(),user=="editor",user=="owner")
-                                    run(Session(api, api, auth, ::now)) { start(portal) }
+                                    run({ Session(checkNotNull(api), api, auth, now = ::now) }) { start(portal) }
                                 }
                             }
                         }
                         Text("Owner access alone cannot edit the website.")
                     }
-                    offline -> Action("Reconnect") { api.online = true; run(active) {} }
+                    offline -> Action("Reconnect") { api?.online = true; run({ active }) {} }
                     else -> {
-                        val submit: Submit = { run(active,it) }
+                        val submit: Submit = { run({ active },it) }
                         val sections = when (board?.role) {
                             Role.owner -> listOf("Orders","History","Sales","Team")
                             Role.cashier -> listOf("Orders","History","Sales")
@@ -160,7 +190,7 @@ fun CrewApp() {
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             TextButton({ submit {} }) { Text("Refresh") }
-                            TextButton({ api.online = false; submit {} }) { Text("Test offline") }
+                            if (api != null) TextButton({ api.online = false; submit {} }) { Text("Test offline") }
                         }
                     }
                 }
