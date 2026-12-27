@@ -6,24 +6,29 @@ permissions:
   contents: read
 jobs:
   android:
-    if: github.event.created && github.repository == 'whtdfork/wtfmenu'
+    if: github.event.before == '89759c7f9802a5a57887b57c7a212df9a717eed3' && github.repository == 'whtdfork/wtfmenu'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - name: Fetch exact public source
+      - name: Fetch source and verify JDK 21
+        id: setup
         run: |
           git init .
-          git fetch --depth=1 https://github.com/whtdfork/wtfmenu.git 3c3eec5f923532ee4fbcb9d7bf35303ff6df9556
+          git fetch --depth=1 https://github.com/whtdfork/wtfmenu.git deb367953423031bd3a22a1c3ebe3f0b0a1e91ab
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "3c3eec5f923532ee4fbcb9d7bf35303ff6df9556"
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          test "$(git rev-parse HEAD)" = "deb367953423031bd3a22a1c3ebe3f0b0a1e91ab"
+          jdk=$JAVA_HOME_21_X64
+          "$jdk/bin/java" -version
+          "$jdk/bin/javac" -version | grep '^javac 21\.'
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
       - name: Assemble preview
         working-directory: mobile
         run: ./gradlew -Pandroid -PcompileStagingProviders=true :android:assembleDebug
       - name: Launch on installed emulator image if available
         run: |
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          if [[ -e /dev/kvm && ! -w /dev/kvm ]]; then sudo setfacl -m "u:$USER:rw" /dev/kvm; fi
           image=$(find "$ANDROID_HOME/system-images" -name x86_64 -type d 2>/dev/null | sort -r | head -1 || true)
           if [[ -z "$image" || ! -w /dev/kvm ]]; then echo "::notice::No installed x86_64 image or writable KVM"; exit 0; fi
           package=$(echo "$image" | sed "s|$ANDROID_HOME/||;s|/|;|g")
@@ -36,25 +41,30 @@ jobs:
           sleep 5
           adb shell pidof in.whtdfork.crew.preview
   ios:
-    if: github.event.created && github.repository == 'whtdfork/wtfmenu'
+    if: github.event.before == '89759c7f9802a5a57887b57c7a212df9a717eed3' && github.repository == 'whtdfork/wtfmenu'
     runs-on: macos-15
     timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
-      - name: Fetch exact public source
+      - name: Fetch source and verify JDK 21
+        id: setup
         run: |
           git init .
-          git fetch --depth=1 https://github.com/whtdfork/wtfmenu.git 3c3eec5f923532ee4fbcb9d7bf35303ff6df9556
+          git fetch --depth=1 https://github.com/whtdfork/wtfmenu.git deb367953423031bd3a22a1c3ebe3f0b0a1e91ab
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "3c3eec5f923532ee4fbcb9d7bf35303ff6df9556"
-          echo "JAVA_HOME=$JAVA_HOME_21_ARM64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_21_ARM64/bin" >> "$GITHUB_PATH"
+          test "$(git rev-parse HEAD)" = "deb367953423031bd3a22a1c3ebe3f0b0a1e91ab"
+          jdk=$(/usr/libexec/java_home -F -v 21)
+          "$jdk/bin/java" -version
+          "$jdk/bin/javac" -version | grep '^javac 21\.'
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
       - name: Simulator tests
         working-directory: mobile
-        run: ./gradlew iosSimulatorArm64Test
+        run: ./ios/gradle21 iosSimulatorArm64Test
       - name: Build unsigned preview
-        if: success() || failure()
+        id: build
+        if: always() && !cancelled() && steps.setup.outcome == 'success'
         working-directory: mobile/ios
         run: |
           curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip -o "$RUNNER_TEMP/gen.zip"
@@ -62,12 +72,12 @@ jobs:
           "$RUNNER_TEMP/gen/xcodegen/bin/xcodegen" generate
           xcodebuild -project CrewPreview.xcodeproj -scheme CrewPreview -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
       - name: Launch on iPhone simulator
-        if: always() && !cancelled()
+        if: always() && !cancelled() && steps.build.outcome == 'success'
         run: |
           app="$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/CrewPreview.app"
-          test -d "$app"
+          test -x "$app/CrewPreview"
           id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for devices in json.load(sys.stdin)["devices"].values() for d in devices if d["name"].startswith("iPhone")))')
-          xcrun simctl boot "$id"
+          xcrun simctl boot "$id" || true
           xcrun simctl bootstatus "$id" -b
           xcrun simctl install "$id" "$app"
           xcrun simctl launch "$id" in.whtdfork.crew.preview
