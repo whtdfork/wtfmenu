@@ -34,6 +34,26 @@ fun Tickets(board: Board, history: Boolean, submit: Submit) {
                 if (contact.isBlank()) TextButton({ submit { contact = this.contact(ticket.id) } }) { Text("Show contact") }
                 else Text(contact)
             }
+            if (board.role != Role.display) {
+                val choices = buildList {
+                    if (ticket.status !in listOf("pending","review","rejected")) add("KOT")
+                    if (board.role != Role.cook && ticket.status != "rejected")
+                        add(if (ticket.paid) "Receipt" else "Slip")
+                }
+                var paper by remember { mutableStateOf("") }
+                if (choices.isNotEmpty()) {
+                    Choices(choices,paper) { paper = if (it == paper) "" else it }
+                    if (paper.isNotBlank()) {
+                        Text("WHT D FORK · $paper preview")
+                        Text(ticket.number + " · " + ticket.notes)
+                        ticket.lines.forEachIndexed { i,line ->
+                            Text(if (paper=="KOT") line else line + "   " + money(ticket.amounts[i]))
+                        }
+                        if (paper!="KOT") Text(money(ticket.paise) +
+                            if (ticket.paid) " paid by " + ticket.method else " due at counter")
+                    }
+                }
+            }
             var selected by remember { mutableStateOf("") }
             var value by remember { mutableStateOf("") }
             if (selected.isEmpty()) {
@@ -135,7 +155,9 @@ fun Editor(screen: String, site: Site, submit: Submit) {
             }
             Panel {
                 Title("Sample activity")
-                site.events.forEach { (name,n) -> Text("$name   $n") }
+                var period by remember { mutableStateOf("Today") }
+                Choices(periods,period) { period = it }
+                site.events.getValue(period).forEach { (name,n) -> Text("$name   $n") }
             }
         }
         "Offer","Restaurant" -> Panel {

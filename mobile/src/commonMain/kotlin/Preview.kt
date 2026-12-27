@@ -12,7 +12,12 @@ class Preview : StaffTransport, Website {
     private var site = Site(mapOf("announcement" to "Fresh momos until 6 pm"),
         listOf(Page("1","Lunch",""),Page("2","Drinks","")),
         mapOf("title" to "Welcome to Wht D Fork", "duration" to "4000", "isActive" to "true"),
-        mapOf("Menu opens" to 87, "Page views" to 212))
+        summarize(listOf(
+            Visit("MENU_OPEN","A","","Phone","Android",periods.toSet()),
+            Visit("MENU_PAGE_VIEW","A","Lunch","Phone","Android",periods.toSet()),
+            Visit("MENU_PAGE_VIEW","B","Drinks","Phone","iOS",periods.drop(1).toSet()),
+            Visit("MENU_OPEN","C","","Computer","Linux",setOf("Year"))
+        )))
     private val orders = mutableListOf("pending","accepted","ready").mapIndexed { i, status ->
         mutableMapOf("id" to "demo-$i", "orderId" to "D-10$i", "status" to status,
             "mode" to "Table", "table" to (i+1).toString())
@@ -67,7 +72,8 @@ class Preview : StaffTransport, Website {
                             o.forEach { (k,v) -> if (sales || k !in listOf("method","paymentIssue")) put(k,v) }
                             if (sales) { put("paise",15000); put("paid","method" in o) }
                             putJsonArray("items") {
-                                addJsonObject { put("name","Veg momos"); put("quantity",2); put("category","Steamed") }
+                                addJsonObject { if (sales) put("unitPaise",7500)
+                                put("name","Veg momos"); put("quantity",2); put("category","Steamed") }
                             }
                         }
                     }

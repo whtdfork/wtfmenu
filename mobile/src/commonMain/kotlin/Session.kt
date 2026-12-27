@@ -26,7 +26,7 @@ interface StaffTransport {
 data class Page(val id: String, val title: String, val url: String,
                 val storagePath: String = "", val uploadedBy: String = "", val uploadedAt: String = "")
 data class Site(val settings: Map<String, String>, val pages: List<Page>,
-                val moment: Map<String, String>, val events: Map<String, Int>)
+                val moment: Map<String, String>, val events: Map<String, Map<String, Int>>)
 sealed interface Edit {
     data class Settings(val fields: Map<String, String>) : Edit
     data class Pages(val pages: List<Page>) : Edit
@@ -41,7 +41,8 @@ interface Website {
 fun JsonObject.field(name: String) = get(name)?.jsonPrimitive?.contentOrNull.orEmpty()
 fun JsonObject.rows(name: String) = getValue(name).jsonArray.map { it.jsonObject }
 data class Ticket(val id: String, val number: String, val status: String, val paid: Boolean,
-                  val paise: Int, val lines: List<String>, val notes: String) {
+                  val paise: Int, val lines: List<String>, val notes: String,
+                  val method: String, val amounts: List<Int>) {
     fun options(role: Role) = buildList {
         if (role == Role.display) return@buildList
         if (role != Role.cashier) when (status) {
@@ -121,7 +122,9 @@ class Session(private val staff: StaffTransport, private val web: Website,
             Ticket(o.field("id"), o.field("orderId"), o.field("status"),
                 sales && o.field("paid") == "true", if (sales) o.field("paise").toInt() else 0,
                 o.rows("items").map { it.field("quantity") + " × " + it.field("category") + " · " + it.field("name") },
-                listOf("mode","table","notes","reason","paymentIssue").map(o::field).filter(String::isNotBlank).joinToString(" · "))
+                listOf("mode","table","notes","reason","paymentIssue").map(o::field).filter(String::isNotBlank).joinToString(" · "),
+                if (sales) o.field("method") else "",
+                if (sales) o.rows("items").map { it.field("unitPaise").toInt() * it.field("quantity").toInt() } else emptyList())
         })
     }
     suspend fun change(ticket: Ticket, option: String, value: String) {

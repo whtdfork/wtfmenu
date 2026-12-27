@@ -11,6 +11,21 @@ class EntryTest {
         ui.onNodeWithText(label).performClick()
         ui.waitForIdle()
     }
+    @Test fun ownerAndDisplay() {
+        ui.setContent { CrewApp() }
+        click("Sign in as display")
+        ui.onNodeWithText("Accept").assertDoesNotExist()
+        ui.onNodeWithText("Sales").assertDoesNotExist()
+        click("Sign out")
+        click("Sign in as owner")
+        click("Team")
+        click("Approve as cook")
+        click("Pause")
+        click("Resume")
+        ui.onNodeWithText("cook · active").assertExists()
+        click("Sales")
+        ui.onNodeWithText("Stock").assertExists()
+    }
     @Test fun shift() {
         ui.setContent { CrewApp() }
         click("Sign in as cook")
