@@ -1,10 +1,15 @@
 # Wht D Fork Crew
 
-**Local development preview only.** Android, iOS and the JVM test host share
-`CrewApp`. Every sign-in uses an explicit sample identity. No password fields,
-network adapter, production configuration, persistent session or queued writes.
+**Default hosts run the local development preview.** Android, iOS and the JVM test host share
+`CrewApp`. Every preview sign-in uses an explicit sample identity. No password fields,
+live connection, production configuration, persistent session or queued writes.
 Closing the process resets data. Android activity recreation can also reset it.
 The Android manifest requests no network permission. Use synthetic input only.
+
+A separate [authenticated staging entry point](STAGING.md) now implements
+the common email/password flow, per-request SDK token acquisition, staff HTTP
+and conditional default Firestore REST reads and writes. It is exercised
+against loopback. No native launcher is connected to Firebase.
 
 Based on [the Dec 26 candidate](../security/CANDIDATE-DEC26.md) at
 `5746e7e2610ce95006651a1cb5dec3ff80a89496`. All changes are under mobile.
@@ -47,9 +52,9 @@ check Overview. Keep the process alive across sign-outs to share demo changes.
 | staff-service/access.mjs — team management | Owner list, approve cook/cashier/display, pause/resume/suspend, revision checks | Real revocation, audit and concurrency. Demo member independent of login samples |
 | staff/sw.js, alerts.mjs, board.js — reminders, push, install/update | Native launchers | Notifications, token lifecycle, sound, update and device testing |
 | js/admin.js — dashboard and customerEvents | Menu count, active moment, offer, sample opens, views, unique sessions, page and device/OS counts by period | Server queries, timezone boundaries, browser, screen size and brand detail |
-| js/admin.js — settings/site_settings | Offer, address, phone, email, WhatsApp, map and three social links | Protected Firestore merge with server timestamp |
+| js/admin.js — settings/site_settings | Offer, address, phone, email, WhatsApp, map and three social links | Verify conditional merge and timestamp on staging |
 | js/components/dynamic-menu.js — menu/dynamic_cards | Add, title, URL, reorder, remove, ten-page limit, metadata preserved | Image picker, upload, replacement, deletion and cleanup |
-| js/moments.js — moments | Title, subtitle, theme, duration, image/audio/Lottie URLs, comma-separated page IDs or all pages, text preview, activate/deactivate | Query existing moment ID, media picker, rendered preview, save while inactive. Video input exists in HTML but is absent from getAdminFormValues |
+| js/moments.js — moments | Title, subtitle, theme, duration, image/audio/Lottie URLs, comma-separated page IDs or all pages, text preview, activate/deactivate | Verify first-moment selection, media picker, rendered preview, save while inactive. Video input exists in HTML but is absent from getAdminFormValues |
 | js/components/firebase-files.js, moments-media.js, moments-media-picker.js and modal.js | URL fields only | File listing/upload/delete, copy URL, gallery/modal. Both file tools use moments/. Proposed Storage rule media types exclude JSON. Review before integration |
 
 TV claims, public orders, customer event submission, QR, checkout and WhatsApp
@@ -65,8 +70,7 @@ flows are outside staff/editor access. No mobile controls grant those rights.
    synthetic identities. staff-service/verify-app.mjs checks the exact CAFE_WEB_APP
    app ID. Native attestations cannot currently pass. Resolve native app allowlisting
    with the owner before enabling network access. Never impersonate the web app.
-3. Replace Preview at the composition root with native SDK identity and repository
-   adapters. Never connect a sample identity to a network transport. Use Firebase
+3. Use a dedicated staging host to inject the SDK providers into StagingLogin. Never connect a sample identity to a network transport. Use Firebase
    SDK credential storage, re-fetch ID and App Check tokens, verify auth_time,
    email_verified and owner second factor, clear on logout or revocation, and
    recheck on foreground. Never log tokens, contacts or payment references.
@@ -91,7 +95,7 @@ flows are outside staff/editor access. No mobile controls grant those rights.
 ## Verification on Linux
 
 * Gradle 8.11.1, Corretto 21.0.13.1, Kotlin 2.1.20, Compose 1.8.0.
-  desktopTest passed 10 tests. Seven cover contracts, role boundaries,
+  desktopTest passed 18 tests. Eight exercise staging through loopback HTTP, including the Compose login form. Seven cover contracts, role boundaries,
   offline recovery, session lifetime, revision and editor writes. One drives
   Session over loopback HTTP using a test-only JVM transport. Two drive CrewApp
   through Compose semantics, including owner team controls and offer editing.

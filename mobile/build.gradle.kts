@@ -32,6 +32,17 @@ kotlin {
                 dependencies { implementation("com.squareup.okhttp3:okhttp:4.12.0") }
             }
         }
+        if (withAndroid && providers.gradleProperty("compileStagingProviders").orNull == "true") {
+            named("androidMain") {
+                kotlin.srcDir("src/androidStaging/kotlin")
+                dependencies {
+                    implementation(project.dependencies.platform("com.google.firebase:firebase-bom:33.12.0"))
+                    implementation("com.google.firebase:firebase-auth")
+                    implementation("com.google.firebase:firebase-appcheck-playintegrity")
+                    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.1")
+                }
+            }
+        }
         commonMain.dependencies {
             implementation(compose.material3)
             implementation(compose.foundation)

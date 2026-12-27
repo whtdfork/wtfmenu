@@ -5,3 +5,7 @@ local.properties
 *.xcuserstate
 .idea/
 *.xcodeproj/
+
+# Staging app registrations stay outside source control
+google-services.json
+GoogleService-Info.plist
