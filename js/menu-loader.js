@@ -321,12 +321,16 @@ function renderPages(activePages) {
 
         const bar = document.createElement("div");
         bar.className = "menu-sheet-bar";
-        bar.innerHTML = `
-            <span class="menu-sheet-label">
-                <span class="menu-sheet-index">${paddedNumber}</span>
-                <span>${pageLabel}</span>
-            </span>
-        `;
+        const label = document.createElement("span");
+        label.className = "menu-sheet-label";
+        const number = document.createElement("span");
+        number.className = "menu-sheet-index";
+        number.textContent = paddedNumber;
+        const title = document.createElement("span");
+        title.textContent = pageLabel;
+        label.appendChild(number);
+        label.appendChild(title);
+        bar.appendChild(label);
 
         const zoomBtn = document.createElement("button");
         zoomBtn.type = "button";
@@ -383,10 +387,15 @@ function listenForMenuUpdates() {
         clearTimeout(fallbackTimer);
 
         if (docSnap.exists() && Array.isArray(docSnap.data().pages)) {
-            const pages = [...docSnap.data().pages];
-            pages.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-
-            const activePages = pages.filter(page => page.url && page.url.trim() !== "");
+            const activePages = docSnap.data().pages
+                .filter(page => page && typeof page.id === "string" && page.id.trim()
+                    && typeof page.url === "string" && page.url.trim())
+                .map(page => ({
+                    ...page,
+                    title: typeof page.title === "string" ? page.title : "",
+                    order: typeof page.order === "number" && Number.isFinite(page.order) ? page.order : 0
+                }))
+                .sort((a, b) => a.order - b.order);
 
             if (activePages.length === 0) {
                 renderPages(legacyMenuImages);
