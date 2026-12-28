@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   android:
-    if: github.event.before == 'd11804cf541622404c965f18ea8a793ff2de47d8' && github.repository == 'whtdfork/wtfmenu'
+    if: github.event.before == 'd7560d4fee40f725147e8aa0f19cab1cdf8f3a31' && github.repository == 'whtdfork/wtfmenu'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -41,7 +41,9 @@ jobs:
           timeout 240 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
           adb shell input keyevent 82
+          adb shell wm size 1080x2160
           adb shell wm density 280
+          adb shell settings put secure show_ime_with_hard_keyboard 0
           adb install mobile/android/build/outputs/apk/debug/android-debug.apk
           adb shell am start -W -n in.whtdfork.crew.preview2/crew.MainActivity
           sleep 5
@@ -59,20 +61,22 @@ jobs:
               for _ in range(5):
                   adb('uiautomator','dump','/sdcard/check.xml')
                   nodes=list(ET.fromstring(adb('cat','/sdcard/check.xml')).iter('node'))
+                  edits=[n for n in nodes if n.get('class')=='android.widget.EditText']
                   for node in nodes:
-                      if node.get('text')==label:
+                      if node.get('text')==label or (len(edits)==2 and label in ['Email','Password'] and node is edits[int(label=='Password')]):
                           a,b,c,d=map(int,re.findall('[0-9]+',node.get('bounds')))
                           adb('input','tap',(a+c)//2,(b+d)//2)
                           print('Found',label,flush=True)
                           time.sleep(1)
                           return
                   time.sleep(1)
+              print([(n.get("class"),n.get("bounds")) for n in nodes])
               raise Exception(str([n.get('text') for n in nodes if n.get('text')]))
           for label,value in [('Email','cook@example.invalid'),('Password','demo1234')]:
               tap(label)
               adb('input','text',value)
               time.sleep(.5)
-              adb('input','keyevent',4)
+              if 'mInputShown=true' in adb('dumpsys','input_method'): adb('input','keyevent',4)
           tap('Sign in to preview')
           tap('Enable alerts')
           tap('Allow')
