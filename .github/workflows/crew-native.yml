@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   android:
-    if: github.event.before == '1defb30e4df28544de45f49f1049b9885eb429ac' && github.repository == 'whtdfork/wtfmenu'
+    if: github.event.before == '8827736fb4e22f09cc77f9cb41fb4ca81f3b8e66' && github.repository == 'whtdfork/wtfmenu'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -14,9 +14,9 @@ jobs:
         id: setup
         run: |
           git init .
-          git fetch --depth=1 https://github.com/whtdfork/wtfmenu.git deb367953423031bd3a22a1c3ebe3f0b0a1e91ab
+          git fetch --depth=1 https://github.com/whtdfork/wtfmenu.git 0f101acb0901095c8ab00424d8684b0672d768c9
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "deb367953423031bd3a22a1c3ebe3f0b0a1e91ab"
+          test "$(git rev-parse HEAD)" = "0f101acb0901095c8ab00424d8684b0672d768c9"
           jdk=$JAVA_HOME_21_X64
           "$jdk/bin/java" -version
           "$jdk/bin/javac" -version | grep '^javac 21\.'
@@ -47,3 +47,16 @@ jobs:
           adb shell pidof in.whtdfork.crew.preview
           adb shell uiautomator dump /sdcard/crew.xml
           adb shell cat /sdcard/crew.xml | grep -o 'Start your shift'
+      - name: Verify installed package
+        run: |
+          cp mobile/android/build/outputs/apk/debug/android-debug.apk WhtDFork-Preview.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose WhtDFork-Preview.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging WhtDFork-Preview.apk | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)'
+          sha256sum WhtDFork-Preview.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: WhtDFork-Preview
+          path: WhtDFork-Preview.apk
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error

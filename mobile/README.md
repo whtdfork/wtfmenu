@@ -99,8 +99,17 @@ tested 3c3eec5. The shared Android compilation ran, but the launcher rejected Ja
 8 versus Kotlin 21 targets. Both launcher targets now request JVM 17.
 On macOS JAVA_HOME was empty and Gradle failed with 25.0.5.1. The simulator
 test command and Xcode build phase now use ios/gradle21 to require a registered
-JDK 21. Regenerate the Xcode project after pulling. Neither fix has been
-verified on a native runner yet. No app launched.
+JDK 21. Regenerate the Xcode project after pulling. Both fixes were verified at deb367953423031bd3a22a1c3ebe3f0b0a1e91ab.
+
+* [Android](https://github.com/whtdfork/wtfmenu/actions/runs/52159665647/job/161289397829)
+  assembled the debug APK with staging provider compilation enabled. API 34
+  launched the isolated Preview and UI Automator found "Start your shift".
+* [iOS](https://github.com/whtdfork/wtfmenu/actions/runs/52158699529/job/161286296409)
+  passed iosSimulatorArm64Test and the unsigned Xcode build. The simulator
+  launched CrewPreview and the same PID remained live after five seconds.
+  Screen contents were not asserted on iOS.
+* Both jobs verified JDK 21. No device signing, live Firebase or real accounts.
+  The iOS staging provider was excluded.
 
 ## Verification on Linux
 
