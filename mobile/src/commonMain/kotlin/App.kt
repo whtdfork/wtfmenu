@@ -47,7 +47,7 @@ fun Choices(labels: List<String>, selected: String, choose: (String) -> Unit) {
 typealias Submit = (suspend Session.() -> Unit) -> Unit
 
 @Composable
-fun CrewApp(staging: StagingLogin? = null) {
+fun CrewApp(staging: StagingLogin? = null, alerts: Alerts? = null) {
     val api = remember(staging) { if (staging == null) Preview() else null }
     val clock = remember { TimeSource.Monotonic.markNow() }
     fun now() = 1L + clock.elapsedNow().inWholeSeconds
@@ -62,7 +62,15 @@ fun CrewApp(staging: StagingLogin? = null) {
     var busy by remember { mutableStateOf(false) }
     var offline by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val tracker = remember { TicketTracker() }
+    var enabled by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+    var simulation by remember { mutableStateOf<Job?>(null) }
     fun exit(message: String = "") {
+        simulation?.cancel()
+        enabled = false; notice = ""
+        tracker.reset()
+        alerts?.clear()
         session?.close()
         session = null; board = null; site = null; team = emptyList(); report = null
         offline = false; error = message
@@ -80,7 +88,15 @@ fun CrewApp(staging: StagingLogin? = null) {
                 if (portal == Portal.Admin) site = s.site()
                 else {
                     val latest = s.board()
+                    s.validate()
+                    val fresh = tracker.update(latest)
                     board = latest
+                    if (enabled && fresh && alerts != null) {
+                        if (!alerts.post(api != null)) {
+                            enabled = false
+                            notice = "Notifications are off. Check device settings."
+                        } else notice = if (api != null) "Sample ticket received" else "New ticket activity"
+                    }
                     if (screen == "Team") team = s.team()
                     if (screen == "Sales") report = s.report(latest.day)
                 }
@@ -104,13 +120,19 @@ fun CrewApp(staging: StagingLogin? = null) {
         }
     }
     DisposableEffect(staging) {
-        onDispose { session?.close() }
+        onDispose { session?.close(); alerts?.clear() }
     }
     val active = session
     LaunchedEffect(active) {
         if (active != null) while (true) {
             delay(1000)
             try { active.validate() } catch (e: Denied) { exit(e.detail); break }
+        }
+    }
+    LaunchedEffect(active,enabled,offline) {
+        if (active != null && enabled && !offline && staging != null) while (true) {
+            delay(20000)
+            if (!busy && screen == "Orders") run({ active }) {}
         }
     }
     MaterialTheme(colorScheme = palette) {
@@ -133,12 +155,18 @@ fun CrewApp(staging: StagingLogin? = null) {
                         verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Spacer(Modifier.height(12.dp))
                         Title("Start your shift")
-                        Text(if (staging == null) "Practice with sample accounts. Changes stay here until you close the app."
+                        Text(if (staging == null) "Offline practice only. Never enter your real password."
                             else "Authorized staging accounts only. Use synthetic data.")
                         Choices(listOf("Staff","Admin"),portal.name) { portal = Portal.valueOf(it); error = "" }
                         Panel {
                             Text(if (portal == Portal.Admin) "Website access" else "Staff login")
-                            if (staging != null) {
+                            if (staging == null) {
+                                Text(if (portal == Portal.Admin) "Sample email: editor@example.invalid"
+                                    else "Sample email: cook@example.invalid")
+                                Text("Sample password: demo1234")
+                                if (portal == Portal.Staff) Text("Other samples: cashier, display or owner @example.invalid")
+                            }
+                            key(portal) {
                                 var email by remember(portal) { mutableStateOf("") }
                                 var password by remember(portal) { mutableStateOf("") }
                                 OutlinedTextField(email,{ email = it },singleLine = true,label = { Text("Email") })
@@ -147,21 +175,28 @@ fun CrewApp(staging: StagingLogin? = null) {
                                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
                                     label = { Text("Password") })
-                                Action("Sign in",email.isNotBlank() && password.isNotBlank()) {
+                                Action(if (staging == null) "Sign in to preview" else "Sign in") {
+                                    val address = email.trim()
+                                    if (!address.matches(Regex("[^ @]+@[^ @]+[.][^ @]+")) || password.isBlank()) {
+                                        error = "Enter a valid email and password."
+                                        return@Action
+                                    }
                                     val secret = password
                                     password = ""
                                     screen = if (portal == Portal.Admin) "Overview" else "Orders"
-                                    run({ staging.login(portal,email.trim(),secret) }) {}
-                                }
-                                return@Panel
-                            }
-                            val people = if (portal == Portal.Admin) listOf("editor","owner")
-                                else listOf("cook","cashier","display","owner","pending")
-                            people.forEach { user ->
-                                Action("Sign in as " + user) {
-                                    screen = if (portal == Portal.Admin) "Overview" else "Orders"
-                                    val auth = Identity("demo-$user","fixture",true,now(),user=="editor",user=="owner")
-                                    run({ Session(checkNotNull(api), api, auth, now = ::now) }) { start(portal) }
+                                    run({
+                                        if (staging != null) staging.login(portal,address,secret)
+                                        else {
+                                            delay(250)
+                                            val user = address.substringBefore("@")
+                                            guard(address == "$user@example.invalid" && secret == "demo1234" &&
+                                                user in listOf("editor","cook","display","cashier","owner","pending"),
+                                                "Incorrect sample email or password.")
+                                            val fixture = checkNotNull(api)
+                                            val auth = Identity("demo-$user","fixture",true,now(),user=="editor",user=="owner")
+                                            Session(fixture,fixture,auth,now = ::now).also { it.start(portal) }
+                                        }
+                                    }) {}
                                 }
                             }
                         }
@@ -177,6 +212,26 @@ fun CrewApp(staging: StagingLogin? = null) {
                             null -> listOf("Overview","Offer","Restaurant","Menu","Moments")
                         }
                         Choices(sections,screen) { screen = it; submit {} }
+                        val role = board?.role
+                        if (role != null && role in alertRoles && alerts != null && screen == "Orders") {
+                            if (!enabled) Action("Enable alerts") {
+                                alerts.request { allowed ->
+                                    if (session === active) {
+                                        enabled = allowed
+                                        notice = if (allowed) "Alerts enabled" else "Alerts blocked. Check device settings."
+                                    }
+                                }
+                            } else if (api != null) Action("Simulate order", simulation?.isActive != true) {
+                                notice = "Sample ticket in 8 seconds. You can press Home."
+                                simulation = scope.launch {
+                                    delay(8000)
+                                    if (session === active && !offline && !busy) {
+                                        run({ active }) { validate(); api.simulate(role) }
+                                    } else notice = "Try again when connected."
+                                }
+                            }
+                            if (notice.isNotBlank()) Text(notice)
+                        }
                         key(screen) {
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {

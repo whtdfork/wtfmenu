@@ -21,6 +21,13 @@ class Preview : StaffTransport, Website {
     private val orders = mutableListOf("pending","accepted","ready").mapIndexed { i, status ->
         mutableMapOf("id" to "demo-$i", "orderId" to "D-10$i", "status" to status,
             "mode" to "Table", "table" to (i+1).toString())
+    }.toMutableList()
+    fun simulate(role: Role) {
+        guard(role in alertRoles)
+        val i = orders.size
+        orders.add(0,mutableMapOf("id" to "demo-$i", "orderId" to "D-10$i",
+            "status" to if (role == Role.cashier) "accepted" else "pending",
+            "mode" to "Sample", "table" to "1"))
     }
     private var member = mapOf("uid" to "sample", "email" to "crew@example.invalid", "status" to "pending")
     private var revision = 0
