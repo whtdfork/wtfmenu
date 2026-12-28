@@ -1,10 +1,9 @@
 # Wht D Fork Crew
 
 **Default hosts run the local development preview.** Android, iOS and the JVM test host share
-`CrewApp`. Every preview sign-in uses an explicit sample identity. No password fields,
-live connection, production configuration, persistent session or queued writes.
+`CrewApp`. Every preview sign-in uses an explicit sample identity. Both fields start empty. No live connection, production configuration, persistent session or queued writes.
 Closing the process resets data. Android activity recreation can also reset it.
-The Android manifest requests no network permission. Use synthetic input only.
+The launcher uses an in-memory fixture. Use synthetic input only.
 
 A separate [authenticated staging entry point](STAGING.md) now implements
 the common email/password flow, per-request SDK token acquisition, staff HTTP
@@ -36,6 +35,37 @@ Central, Gradle and the plugin portal.
   embedAndSignAppleFrameworkForXcode. Device signing is outside this preview.
   The Xcode project is generated locally. Edit project.yml and Crew.swift directly.
 
+## Preview 0.2 on a tablet
+
+Choose Staff. Type `cook@example.invalid` and `demo1234`. Never enter real credentials
+in this preview. The other sample names are display, cashier, owner and pending,
+each at example.invalid. Use Admin with `editor@example.invalid` and the same
+practice password. No quick-entry buttons are available. The offline fixture
+cannot authorize anything on Firebase. Android uses in.whtdfork.crew.preview2
+so the new debug build can coexist with v0.1.
+
+On Orders as cook, choose Enable alerts and allow notifications. Tap Simulate
+order once. Wait eight seconds or press Home while the timer runs. Return
+to see the sample ticket. Sign out to clear the notification and pending test.
+The timer depends on a running process. iOS may suspend it while backgrounded.
+If permission was denied, enable notifications in the system settings.
+
+The role filter follows staff-service/alerts.mjs. Cook and display receive pending
+tickets. Cashiers see first arrivals in accepted, review or ready status. Neither
+owner nor website editor is an authorized push recipient today. The tracker
+starts silently and remembers order IDs until sign-out. Completed history is
+ignored. No customer information appears in notification content.
+
+The optional staging host checks the authenticated board every 20 seconds
+while alerts are enabled on Orders. A failed authorization ends the session.
+Session.registerAlerts implements the existing alerts token/null request, but
+no launcher registers a token. The backend has one device slot per employee
+and sends only a generic ticket hint. A future native FCM receiver must refresh
+the authorized board and deduplicate before displaying anything. Do not
+replace a web registration without opt-in. Native token lifecycle, APNs
+configuration, revoked sessions, real remote background delivery, and device
+tests remain gated by staging approval. Do not treat a local alert as remote push.
+
 Try Staff → cook → Accept → Confirm. Sign out, sign in as cashier, verify
 a sample cash payment, and check Sales. Test offline hides the workspace until
 Reconnect. In Admin, owner must be denied. Choose editor, change Offer, save and
@@ -50,7 +80,7 @@ check Overview. Keep the process alive across sign-outs to share demo changes.
 | staff-service/orders.mjs — order operations | Accept, request change, reject, restore/cancel, prepare, ready, decline, verify cash/UPI, paid handover, sample contact, history and KOT/slip/receipt previews | Staging validation, duplicate payment error UX, audited contact, actual KOT/slip/receipt printing |
 | staff/board.js — daily report, recipes and stock | Cash/UPI payments, usage rows, count and variance, recipe units, owner only stock | Authoritative IST day, recipe snapshots/usage and counts depend on server. Fixture arithmetic omits consumption |
 | staff-service/access.mjs — team management | Owner list, approve cook/cashier/display, pause/resume/suspend, revision checks | Real revocation, audit and concurrency. Demo member independent of login samples |
-| staff/sw.js, alerts.mjs, board.js — reminders, push, install/update | Native launchers | Notifications, token lifecycle, sound, update and device testing |
+| staff/sw.js, alerts.mjs, board.js — reminders, push, install/update | Opt-in local alerts and simulated ticket | Remote delivery, token lifecycle, sound, update and device testing |
 | js/admin.js — dashboard and customerEvents | Menu count, active moment, offer, sample opens, views, unique sessions, page and device/OS counts by period | Server queries, timezone boundaries, browser, screen size and brand detail |
 | js/admin.js — settings/site_settings | Offer, address, phone, email, WhatsApp, map and three social links | Verify conditional merge and timestamp on staging |
 | js/components/dynamic-menu.js — menu/dynamic_cards | Add, title, URL, reorder, remove, ten-page limit, metadata preserved | Image picker, upload, replacement, deletion and cleanup |
@@ -92,7 +122,21 @@ flows are outside staff/editor access. No mobile controls grant those rights.
    then staging write/readback in the web UI, protected media tests, print,
    notification and legacy TV regression checks. Keep production disconnected.
 
-## Native QA
+## Preview 0.2 verification
+
+The [API 34 emulator job](https://github.com/whtdfork/wtfmenu/actions/runs/52281295809/job/161681978648)
+at application revision 553d4ae compiled the optional Android provider source,
+assembled the APK, checked the signature and drove the launcher. It typed the
+sample credentials, granted notification permission, verified a silent baseline,
+simulated an order, pressed Home, observed an Android notification and confirmed
+logout removed it. The Gradle desktop tests also passed, including rejection
+of a wrong sample password and role and duplicate coverage.
+The [iOS job](https://github.com/whtdfork/wtfmenu/actions/runs/52278923307/job/161674029699)
+passed simulator tests and unsigned compilation. The first post-launch process
+check failed. Local notification delivery has not been verified on iOS.
+Live authentication and remote push were not exercised.
+
+## Native QA for 0.1
 
 [Preview run 52158060095](https://github.com/whtdfork/wtfmenu/actions/runs/52158060095)
 tested 3c3eec5. The shared Android compilation ran, but the launcher rejected Java
