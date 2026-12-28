@@ -291,6 +291,10 @@ select {
 .bill p {
   white-space: pre-line;
 }
+#upi:not([hidden]) ~ footer {
+  position: static;
+  padding-inline: 0;
+}
 #qr {
   width: min(100%, 290px);
   display: block;
