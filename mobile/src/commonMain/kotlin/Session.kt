@@ -151,6 +151,12 @@ class Session(private val staff: StaffTransport, private val web: Website,
         }
         guard(result.field("ok") == "true")
     }
+    // Only use with an authorized native FCM registration. The backend has one slot per user.
+    suspend fun registerAlerts(token: String?) {
+        guard(role in alertRoles && (token == null || token.length in 32..4096))
+        guard(call("alerts") { put("token", token) }.field("ok") == "true")
+    }
+
     suspend fun contact(id: String): String {
         guard(role == Role.owner || role == Role.cashier)
         return call("contact") { put("id", id) }.field("phone")

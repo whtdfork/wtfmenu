@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   android:
-    if: github.event.before == '8827736fb4e22f09cc77f9cb41fb4ca81f3b8e66' && github.repository == 'whtdfork/wtfmenu'
+    if: github.event.before == 'b21ef86498b1e14f4cc95c6c13fa90a7eed271b4' && github.repository == 'whtdfork/wtfmenu'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -14,9 +14,9 @@ jobs:
         id: setup
         run: |
           git init .
-          git fetch --depth=1 https://github.com/whtdfork/wtfmenu.git 0f101acb0901095c8ab00424d8684b0672d768c9
+          git fetch --depth=1 https://github.com/whtdfork/wtfmenu.git 553d4ae180d4b42527cddcb2ca587d90f7f61923
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "0f101acb0901095c8ab00424d8684b0672d768c9"
+          test "$(git rev-parse HEAD)" = "553d4ae180d4b42527cddcb2ca587d90f7f61923"
           jdk=$JAVA_HOME_21_X64
           "$jdk/bin/java" -version
           "$jdk/bin/javac" -version | grep '^javac 21\.'
@@ -41,22 +41,112 @@ jobs:
           timeout 240 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
           adb shell input keyevent 82
+          adb shell wm density 280
           adb install mobile/android/build/outputs/apk/debug/android-debug.apk
-          adb shell am start -W -n in.whtdfork.crew.preview/crew.MainActivity
+          adb shell am start -W -n in.whtdfork.crew.preview2/crew.MainActivity
           sleep 5
-          adb shell pidof in.whtdfork.crew.preview
+          adb shell pidof in.whtdfork.crew.preview2
           adb shell uiautomator dump /sdcard/crew.xml
           adb shell cat /sdcard/crew.xml | grep -o 'Start your shift'
+      - name: Test sample credentials, alert, background and logout
+        run: |
+          python3 - <<'PY'
+          import subprocess as sp, time, re, xml.etree.ElementTree as ET
+          def adb(*args):
+              return sp.check_output(['adb','shell',*map(str,args)],text=True)
+          def tap(label):
+              for _ in range(5):
+                  adb('uiautomator','dump','/sdcard/check.xml')
+                  nodes=list(ET.fromstring(adb('cat','/sdcard/check.xml')).iter('node'))
+                  for node in nodes:
+                      if node.get('text')==label:
+                          a,b,c,d=map(int,re.findall('[0-9]+',node.get('bounds')))
+                          adb('input','tap',(a+c)//2,(b+d)//2)
+                          print('Found',label,flush=True)
+                          time.sleep(1)
+                          return
+                  time.sleep(1)
+              raise Exception(str([n.get('text') for n in nodes if n.get('text')]))
+          for label,value in [('Email','cook@example.invalid'),('Password','demo1234')]:
+              tap(label)
+              adb('input','text',value)
+              time.sleep(.5)
+              adb('input','keyevent',4)
+          tap('Sign in to preview')
+          tap('Enable alerts')
+          tap('Allow')
+          def notified():
+              return 'in.whtdfork.crew.preview2' in adb('cmd','notification','list')
+          assert not notified()
+          tap('Simulate order')
+          adb('input','keyevent',3)
+          time.sleep(11)
+          assert notified(), 'No background order notification'
+          print('Background notification verified')
+          adb('am','start','-W','-n','in.whtdfork.crew.preview2/crew.MainActivity','-f','0x24000000')
+          tap('Sign out')
+          assert not notified()
+          print('Logout cleared alert')
+          PY
       - name: Verify installed package
         run: |
-          cp mobile/android/build/outputs/apk/debug/android-debug.apk WhtDFork-Preview.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose WhtDFork-Preview.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging WhtDFork-Preview.apk | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)'
-          sha256sum WhtDFork-Preview.apk
+          cp mobile/android/build/outputs/apk/debug/android-debug.apk WhtDFork-0.2.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose WhtDFork-0.2.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging WhtDFork-0.2.apk | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)'
+          sha256sum WhtDFork-0.2.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: WhtDFork-Preview
-          path: WhtDFork-Preview.apk
+          name: WhtDFork-0.2
+          path: WhtDFork-0.2.apk
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
+
+      - name: Shared and Compose tests
+        working-directory: mobile
+        if: always() && !cancelled()
+        run: ./gradlew desktopTest
+
+  ios:
+    if: github.event.before == 'b21ef86498b1e14f4cc95c6c13fa90a7eed271b4' && github.repository == 'whtdfork/wtfmenu'
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Fetch source and verify JDK 21
+        id: setup
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/whtdfork/wtfmenu.git 553d4ae180d4b42527cddcb2ca587d90f7f61923
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "553d4ae180d4b42527cddcb2ca587d90f7f61923"
+          jdk=$(/usr/libexec/java_home -F -v 21)
+          "$jdk/bin/java" -version
+          "$jdk/bin/javac" -version | grep '^javac 21\.'
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - name: Simulator tests
+        working-directory: mobile
+        run: ./ios/gradle21 iosSimulatorArm64Test
+      - name: Build unsigned preview
+        id: build
+        if: always() && !cancelled() && steps.setup.outcome == 'success'
+        working-directory: mobile/ios
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip -o "$RUNNER_TEMP/gen.zip"
+          unzip -q "$RUNNER_TEMP/gen.zip" -d "$RUNNER_TEMP/gen"
+          "$RUNNER_TEMP/gen/xcodegen/bin/xcodegen" generate
+          xcodebuild -project CrewPreview.xcodeproj -scheme CrewPreview -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
+      - name: Launch on iPhone simulator
+        if: always() && !cancelled() && steps.build.outcome == 'success'
+        run: |
+          app="$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/CrewPreview.app"
+          test -x "$app/CrewPreview"
+          id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for devices in json.load(sys.stdin)["devices"].values() for d in devices if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$id" || true
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" "$app"
+          xcrun simctl launch "$id" in.whtdfork.crew.preview
+          sleep 5
+          xcrun simctl spawn "$id" launchctl list | grep in.whtdfork.crew.preview

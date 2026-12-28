@@ -11,13 +11,20 @@ class EntryTest {
         ui.onNodeWithText(label).performClick()
         ui.waitForIdle()
     }
+    private fun login(user: String, secret: String = "demo1234") {
+        ui.onAllNodes(hasSetTextAction())[0].performTextReplacement("$user@example.invalid")
+        ui.onAllNodes(hasSetTextAction())[1].performTextReplacement(secret)
+        click("Sign in to preview")
+        ui.mainClock.advanceTimeBy(500)
+        ui.waitForIdle()
+    }
     @Test fun ownerAndDisplay() {
         ui.setContent { CrewApp() }
-        click("Sign in as display")
+        login("display")
         ui.onNodeWithText("Accept").assertDoesNotExist()
         ui.onNodeWithText("Sales").assertDoesNotExist()
         click("Sign out")
-        click("Sign in as owner")
+        login("owner")
         click("Team")
         click("Approve as cook")
         click("Pause")
@@ -28,7 +35,9 @@ class EntryTest {
     }
     @Test fun shift() {
         ui.setContent { CrewApp() }
-        click("Sign in as cook")
+        login("cook","wrong")
+        ui.onNodeWithText("Incorrect sample email or password.").assertExists()
+        login("cook")
         ui.onNodeWithText("Team").assertDoesNotExist()
         click("Accept")
         click("Confirm")
@@ -37,9 +46,9 @@ class EntryTest {
         click("Reconnect")
         click("Sign out")
         click("Admin")
-        click("Sign in as owner")
+        login("owner")
         ui.onNodeWithText("Overview").assertDoesNotExist()
-        click("Sign in as editor")
+        login("editor")
         click("Offer")
         ui.onNode(hasSetTextAction()).performTextReplacement("Soup today")
         click("Save preview")
