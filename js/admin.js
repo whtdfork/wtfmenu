@@ -1,3 +1,4 @@
+import "./components/staff-management.js";
 // js/admin.js
 
 import { auth, db } from "./firebase-config.js";
@@ -580,7 +581,7 @@ onAuthStateChanged(auth, async (user) => {
     if (!user) {
         window.location.href = "../admin/login.html";
     } else {
-        console.log("// Auth Guard Verified: Logged in as", user.email);
+
         const emailEl = document.getElementById("userEmail");
         if (emailEl) emailEl.textContent = user.email;
         

@@ -51,6 +51,11 @@
                     <span>Dashboard</span>
                 </button>
 
+                <button class="nav-item" data-tab="staff-management" type="button">
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M19 8v6m-3-3h6"/></svg>
+                    <span>Staff Management</span>
+                </button>
+
                 <p class="nav-group-label">Menu &amp; Storefront</p>
                 <button class="nav-item" data-tab="menu-images" type="button">
                     <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h6"/></svg>
@@ -147,6 +152,25 @@
                     </div>
                 </section>
 
+                <section id="tab-staff-management" class="tab-content">
+                    <div class="section-header-bar">
+                        <div class="section-intro">
+                            <h2>Restaurant team</h2>
+                            <p>Invite employees, assign roles and review access history.</p>
+                        </div>
+                        <button type="button" id="staff-refresh">Refresh access</button>
+                    </div>
+                    <p id="staff-message" role="status"></p>
+                    <div id="staff-members"></div>
+                    <dialog id="staff-modal">
+                        <form id="staff-action">
+                            <h3 id="staff-title"></h3>
+                            <div id="staff-fields"></div>
+                            <button id="staff-confirm">Confirm</button>
+                            <button id="staff-cancel" type="button">Cancel</button>
+                        </form>
+                    </dialog>
+                </section>
                 <!-- Tab 2: Admin Dashboard -->
                 <section id="tab-admin-home" class="tab-content active">
                     <div class="section-header-bar">

@@ -1,0 +1,116 @@
+import { auth } from "../firebase-config.js";
+import { settings } from "../../order/settings.js";
+import { ask as dialog, renderTeam } from "../../staff/team.js";
+import * as sdk from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+
+const $ = (id) => document.getElementById("staff-" + id);
+const el = (tag, text) => {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+};
+const active = () => document.getElementById("tab-staff-management").classList.contains("active");
+let generation = 0;
+let timer;
+function clear() {
+  generation++;
+  clearInterval(timer);
+  $("modal").close();
+  $("title").textContent = "";
+  $("members").replaceChildren();
+  $("message").textContent = "";
+}
+
+async function openStaff() {
+  clear();
+  if (!active()) return;
+  const id = generation;
+  const user = auth.currentUser;
+  const cards = $("members");
+  const current = () => active() && id === generation && user === auth.currentUser;
+  const notice = (text) => { if (current()) $("message").textContent = text; };
+  const ensure = () => { if (!current()) throw Error("Session changed"); };
+  const ask = (...args) => { ensure(); return dialog($, el, ...args); };
+  let busy = false;
+  function control(parent, label, fn) {
+    const button = el("button", label);
+    button.type = "button";
+    button.onclick = async () => {
+      if (!current() || busy) return;
+      busy = button.disabled = true;
+      try { await fn(); }
+      catch { notice("Could not confirm this action. Refresh access before retrying."); }
+      finally { busy = button.disabled = false; }
+    };
+    parent.append(button);
+  }
+  function lock(text) {
+    if (!current()) return;
+    clear();
+    $("message").textContent = text;
+  }
+  if (!user) return notice("Sign in to Kitchen Studio first.");
+  notice("Checking owner access…");
+  try {
+    await user.reload();
+    ensure();
+    if (!user.emailVerified) {
+      notice("Verify your Kitchen Studio email, then refresh access. Only restaurant owners can manage staff.");
+      control(cards, "Send verification email", async () => {
+        await sdk.sendEmailVerification(user);
+        notice("Verification requested. Check your inbox, then refresh access.");
+      });
+      return;
+    }
+    const config = await import("../../staff/firebase-config.js");
+    if (config.auth !== auth) throw Error("Mismatched Firebase session");
+    await user.getIdToken(true);
+    async function api(action, fields = {}) {
+      ensure();
+      const token = await user.getIdToken();
+      const check = await config.getAppCheckToken();
+      ensure();
+      if (!token || !check || !settings.staffEndpoint) throw Error("Unavailable");
+      const response = await fetch(settings.staffEndpoint, {
+        method: "POST", redirect: "error", cache: "no-store",
+        headers: {Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Firebase-AppCheck": check},
+        body: JSON.stringify({action, ...fields}), signal: AbortSignal.timeout(12000)
+      });
+      if ([401,403].includes(response.status)) lock("Owner access unavailable. Check your session and refresh access.");
+      if (!response.ok) throw Error("Unavailable");
+      const result = await response.json();
+      ensure();
+      return result;
+    }
+    const access = await api("access");
+    if (access.status === "enroll") {
+      const factor = sdk.multiFactor(user);
+      notice("Owner access requires an authenticator. Sign out and sign back in with a fresh code after setup.");
+      if (!factor.enrolledFactors.length) control(cards, "Set up authenticator", async () => {
+        const secret = await sdk.TotpMultiFactorGenerator.generateSecret(await factor.getSession());
+        try {
+          const answer = await ask("Enter this private key in your authenticator. Never share it. " + secret.secretKey,
+            [["code","Six-digit code"]], "Link authenticator");
+          ensure();
+          if (!answer) return;
+          await factor.enroll(sdk.TotpMultiFactorGenerator.assertionForEnrollment(secret,answer.code.trim()),"Kitchen Studio");
+          lock("Authenticator linked. Sign out and sign back in with a fresh code.");
+        } finally { $("title").textContent = ""; }
+      });
+      return;
+    }
+    if (access.role !== "owner" || access.status !== "active") return lock("This account does not have restaurant owner access.");
+    await renderTeam({auth, cards, control, notice, api, el, ask});
+    notice("Owner access verified.");
+    timer = setInterval(async () => {
+      try {
+        const status = await api("access");
+        if (status.role !== "owner" || status.status !== "active") throw Error();
+      } catch { lock("Access check failed. Refresh access to reconnect."); }
+    },30000);
+  } catch { lock("Staff service unavailable. Your Kitchen Studio session is still active."); }
+}
+$("refresh").onclick = openStaff;
+document.addEventListener("studio-tab", openStaff);
+sdk.onAuthStateChanged(auth, () => { if (active()) openStaff(); });
+window.addEventListener("offline", clear);

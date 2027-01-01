@@ -39,10 +39,14 @@ export function initNavigation() {
             activeTabContent.classList.add("active");
         }
 
+        document.dispatchEvent(new CustomEvent("studio-tab", {detail: targetTab}));
         if (pageTitle) {
             switch (targetTab) {
                 case "admin-home":
                     pageTitle.textContent = "Dashboard";
+                    break;
+                case "staff-management":
+                    pageTitle.textContent = "Staff Management";
                     break;
                 case "menu-images":
                     pageTitle.textContent = "Menu Images";

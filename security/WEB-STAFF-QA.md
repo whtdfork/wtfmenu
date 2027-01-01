@@ -82,3 +82,18 @@ fresh login, removal and access history passed. Separate suites passed for
 checkout retries, App Check fixtures, five staff cases, menu fallback, menu
 resilience and six readiness tests. Node 24, Java 21, Firestore 1.19.8,
 Chromium 133. These results do not establish deployed behavior.
+
+## Kitchen Studio
+
+In admin/admin.html choose Overview → Staff Management. This tab uses
+the CMS default Firebase Auth instance. Standalone staff keep the separate
+named instance. Both share staff/team.js and the protected /staff API.
+No CMS email or editor identity alone grants team access. Verify the existing
+CMS email and map its exact UID only after confirming ownership. Never use
+the Cloud CLI account as a substitute. Owner enrollment requires Identity
+Platform TOTP and a reachable, protected service. The CMS sign-in already
+handles TOTP challenges. Do not run bootstrap.mjs against a different email.
+
+Run node tests/studio.cjs with playwright-core 1.55 and CHROMIUM_PATH.
+The five synthetic cases cover unverified, restricted, enrollment, forbidden
+and approved owner sessions. They do not verify live emails or owner MFA.
