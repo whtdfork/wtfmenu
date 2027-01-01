@@ -28,14 +28,12 @@ test(
     const change = (action, revision, role = "cook", actor = owner) =>
       manage(db, actor, { action, revision, role, uid: u.uid }, now);
     try {
-      await db
-        .doc("staff/" + owner.uid)
-        .create({
-          role: "owner",
-          active: true,
-          email: owner.email,
-          status: "active",
-        });
+      await db.doc("staff/" + owner.uid).create({
+        role: "owner",
+        active: true,
+        email: owner.email,
+        status: "active",
+      });
       assert.equal(
         (await requestAccess(db, { ...owner, firebase: {} }, now)).status,
         "enroll",
@@ -46,6 +44,16 @@ test(
       );
       const status = async (actor = u) =>
         (await requestAccess(db, actor, now)).status;
+      assert.equal(await status(), "restricted");
+      assert.equal((await db.doc("staff/" + u.uid).get()).exists, false);
+      await db
+        .doc("staff/" + u.uid)
+        .create({
+          email: u.email,
+          active: false,
+          status: "pending",
+          revision: 0,
+        });
       assert.equal(await status(), "pending");
       await assert.rejects(change("approve", 0, "owner"));
       await assert.rejects(change("approve", 0, "cook", u));

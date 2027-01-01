@@ -1,3 +1,4 @@
+import { invite } from "./invite.mjs";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { recipients } from "./alerts.mjs";
@@ -22,9 +23,9 @@ export const cafe = onRequest(options, handleRequest);
 export async function handleRequest(req, res) {
   res.set("Cache-Control", "no-store");
   // Fail closed: ordering is available only when explicitly enabled in staging.
+  if (req.path === "/health" && req.method === "GET")
+    return res.json({ staff: true });
   if (process.env.STAFF_ONLY !== "false") {
-    if (req.path === "/health" && req.method === "GET")
-      return res.json({ staff: true });
     if (req.path !== "/staff") return res.sendStatus(404);
   }
   if (
@@ -85,12 +86,34 @@ export async function handleRequest(req, res) {
       return res.json({ ok: true });
     }
     if (
-      ["team", "approve", "pause", "suspend", "resume"].includes(
-        req.body.action,
-      )
+      [
+        "addStaff",
+        "resetPassword",
+        "history",
+        "delete",
+        "team",
+        "approve",
+        "pause",
+        "suspend",
+        "resume",
+      ].includes(req.body.action)
     ) {
       if (staff.role !== "owner") return res.sendStatus(403);
-      return res.json(await manage(db, user, req.body, now));
+      const b = req.body;
+      if (["addStaff", "resetPassword"].includes(b.action))
+        await limit(db, "invite:" + user.uid, 30, now);
+      if (b.action === "addStaff")
+        return res.json(await invite(db, getAuth(), user, b, now));
+      const { revoke, ...result } = await manage(db, user, b, now);
+      if (revoke) {
+        // Only identities provisioned by this service have managed=true.
+        try {
+          await getAuth().revokeRefreshTokens(b.uid);
+        } catch {
+          return res.json({ ...result, revocationPending: true });
+        }
+      }
+      return res.json(result);
     }
     return res.json(
       await staffOperation(

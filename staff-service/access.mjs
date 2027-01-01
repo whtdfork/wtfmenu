@@ -32,14 +32,7 @@ export async function requestAccess(db, user, now) {
           : "restricted",
       };
     }
-    tx.create(ref, {
-      email: user.email,
-      active: false,
-      status: "pending",
-      createdAt: now,
-      revision: 0,
-    });
-    return { status: "pending" };
+    return { status: "restricted" };
   });
 }
 export async function manage(db, user, b, now) {
@@ -55,7 +48,17 @@ export async function manage(db, user, b, now) {
           .filter((d) => d.data().role !== "owner")
           .map((d) => {
             const { email, role, status, revision } = d.data();
-            return { uid: d.id, email, role, status, revision };
+            const { name, empId, managed } = d.data();
+            return {
+              uid: d.id,
+              email,
+              role,
+              status,
+              revision,
+              name,
+              empId,
+              managed,
+            };
           }),
       };
     }
@@ -74,6 +77,31 @@ export async function manage(db, user, b, now) {
       b.revision !== record.revision
     )
       throw Error("Refresh team");
+    if (b.action === "history") {
+      const events = await tx.get(
+        db.collection("accessHistory").where("target", "==", b.uid),
+      );
+      return {
+        events: events.docs
+          .map((d) => {
+            const { actor, action, at, updatedAt } = d.data();
+            return { actor, action, time: (at ?? updatedAt)?.toMillis() ?? 0 };
+          })
+          .sort((a, b) => b.time - a.time),
+      };
+    }
+    if (record.status === "deleted") throw Error("Removed");
+    if (b.action === "resetPassword") {
+      if (!record.managed || !["pending", "active"].includes(record.status))
+        throw Error("Restricted");
+      tx.create(db.collection("accessHistory").doc(), {
+        actor: user.uid,
+        target: b.uid,
+        action: "resetRequested",
+        at: now,
+      });
+      return { email: record.email };
+    }
     const change = { revision: b.revision + 1, updatedAt: now };
     if (
       b.action === "approve" &&
@@ -88,12 +116,19 @@ export async function manage(db, user, b, now) {
     ) {
       Object.assign(change, { status: "active", active: true });
     } else if (
+      b.action === "delete" ||
       (b.action === "pause" && record.status === "active") ||
       (b.action === "suspend" &&
         ["pending", "active", "paused"].includes(record.status))
     ) {
       Object.assign(change, {
-        status: b.action === "pause" ? "paused" : "suspended",
+        alert: null,
+        status:
+          b.action === "delete"
+            ? "deleted"
+            : b.action === "pause"
+              ? "paused"
+              : "suspended",
         active: false,
         invalidBefore: Math.floor(now.getTime() / 1000),
       });
@@ -104,8 +139,9 @@ export async function manage(db, user, b, now) {
       target: b.uid,
       action: b.action,
       previous: record.status,
+      at: now,
       ...change,
     });
-    return { ok: true };
+    return { ok: true, revoke: !!record.managed && change.active === false };
   });
 }

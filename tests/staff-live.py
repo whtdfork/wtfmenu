@@ -1,0 +1,108 @@
+"""Run from repo root with disposable demo-cafe emulators and staff-server.mjs."""
+import os, threading
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+
+class Quiet(SimpleHTTPRequestHandler):
+    def log_message(self,*args): pass
+
+server=ThreadingHTTPServer(('127.0.0.1',0),Quiet)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+site=f'http://127.0.0.1:{server.server_port}'
+auth='http://127.0.0.1:9099'
+sdk='https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js'
+config=f"""
+import {{initializeApp}} from "/fixture-app.js";
+import {{getAuth,connectAuthEmulator}} from "{sdk}";
+export const auth=getAuth(initializeApp({{projectId:"demo-cafe",apiKey:"demo-key"}}));
+connectAuthEmulator(auth,"{auth}",{{disableWarnings:true}});
+export async function getAppCheckToken(){{return "fixture"}}
+"""
+def route(r):
+    u=r.request.url
+    path=urlsplit(u).path
+    def js(body):
+        r.fulfill(body=body,content_type="application/javascript",headers={"Access-Control-Allow-Origin":"*"})
+    if u==sdk or path=='/fixture-app.js':
+        source=Path('staff-service/node_modules/firebase/'+('firebase-auth.js' if u==sdk else 'firebase-app.js')).read_text()
+        return js(source.replace("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js",site+"/fixture-app.js"))
+    if u.startswith(auth+'/'):return r.continue_()
+    if not u.startswith(site+'/'):return r.abort()
+    if path=='/staff/firebase-config.js':return js(config)
+    if path=='/order/settings.js':return js("export const settings={staffEndpoint:'/staff',endpoint:'/orders',appCheckKey:'fixture',qr:'order/phonepe.png'}")
+    if path in ['/staff','/orders','/health']:
+        response=r.fetch(url='http://127.0.0.1:8191'+path)
+        if not response.ok:print(path,response.status)
+        return r.fulfill(response=response)
+    r.continue_()
+
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH","/usr/bin/chromium"),args=['--no-sandbox'])
+    def page(path):
+        t=browser.new_page(service_workers='block')
+        t.route('**/*',route)
+        t.on('pageerror',lambda e:print(str(e)[:150]))
+        t.set_default_timeout(12000)
+        t.goto(site+path)
+        return t
+    def login(t,who):
+        t.fill('[name=email]',who+'@example.invalid')
+        t.fill('[name=password]','practice-only-123')
+        t.click('#submitLogin')
+    def click(t,label):
+        t.get_by_role("button",name=label,exact=True).first.click()
+    owner=page('/staff/index.html?owner')
+    login(owner,'owner')
+    click(owner,'Add employee')
+    for k,v in dict(name='Example Cook',empId='TEST1',phone='9000000000',email='cook@example.invalid').items():
+        owner.fill('#fields [name='+k+']',v)
+    owner.click('#confirm')
+    owner.get_by_text('Password email requested.',exact=False).wait_for()
+    print('Owner invitation passed')
+    codes=p.request.new_context().get(auth+'/emulator/v1/projects/demo-cafe/oobCodes').json()['oobCodes']
+    code=next(c['oobCode'] for c in codes if c['email']=='cook@example.invalid')
+    owner.evaluate("""async ([sdk,code])=>{
+        const {auth}=await import('/staff/firebase-config.js');
+        await (await import(sdk)).confirmPasswordReset(auth,code,'practice-only-123');
+    }""",[sdk,code])
+    def change(label):
+        click(owner,label)
+        owner.click('#confirm')
+    change('Approve as cook')
+    owner.get_by_text('cook · active').wait_for()
+    employee=page('/staff/index.html')
+    login(employee,'cook')
+    employee.locator('#nav').wait_for()
+    print('Password setup and authorized employee login passed')
+    customer=page('/order.html')
+    customer.get_by_role('button',name='Add Steamed Veg Momos').click()
+    customer.click('#review')
+    customer.fill('[name=customer]','Test')
+    customer.fill('[name=phone]','9000000000')
+    customer.click('#checkout')
+    customer.click('#submit')
+    customer.get_by_text('Order received').wait_for()
+    employee.set_default_timeout(42000)
+    employee.get_by_role('button',name='Accept',exact=True).wait_for()
+    assert customer.inner_text('#payment').split('Reference ')[1].split()[0] in employee.inner_text('#cards')
+    click(employee,'Accept')
+    click(employee,'Start cooking')
+    click(employee,'Ready')
+    print('Same ticket received and prepared')
+    change('Pause')
+    owner.get_by_text('cook · paused').wait_for()
+    employee.locator('#submitLogin').wait_for()
+    print('Session revoked')
+    change('Resume')
+    owner.get_by_text('cook · active').wait_for()
+    login(employee,'cook')
+    employee.locator('#nav').wait_for()
+    change('Permanently remove access')
+    owner.get_by_text('cook · deleted').wait_for()
+    click(owner,'Activity log')
+    assert 'addStaff' in owner.inner_text('article ol')
+    assert 'delete' in owner.inner_text('article ol')
+    print('Fresh login, permanent removal and retained history passed')
+    browser.close()

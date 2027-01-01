@@ -38,20 +38,15 @@ with sync_playwright() as p:
         page.route(url+'health',lambda r:r.fulfill(json={'staff':True}))
         page.goto(url+'staff/index.html')
         if role=='pending':
-            page.click('#register')
-            page.fill('[name=email]','test@example.org')
-            page.fill('[name=password]','fake-test-only')
-            page.click('#submitLogin')
-            page.get_by_text('Check your email.',exact=False).wait_for()
-            assert page.evaluate('window.sent')
+            assert page.locator('#register').count()==0
         page.fill('[name=email]','test@example.org')
         page.fill('[name=password]','dummy')
         page.click('#submitLogin')
         if role=='pending':
-            page.get_by_text('Request received.',exact=False).wait_for()
+            page.get_by_text('Invitation pending.',exact=False).wait_for()
             assert not page.locator('#nav').is_visible()
             assert not errors,errors
-            print('signup and pending passed')
+            print('invite-only and pending passed')
             page.close()
             continue
         page.wait_for_selector('article')
