@@ -339,9 +339,14 @@ pay.onsubmit = async (e) => {
   $("submit").disabled = true;
   $("edit").disabled = true;
   try {
-    const response = await fetch(settings.endpoint, {
+    const target = new URL(settings.endpoint, location.href);
+    if (target.origin !== location.origin || !target.pathname.endsWith("/orders"))
+      throw Error("Expected a same-origin orders proxy");
+    const { getAppCheckToken } = await import("../staff/firebase-config.js");
+    const response = await fetch(target, {
+      redirect: "error",
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Firebase-AppCheck": await getAppCheckToken() },
       body: JSON.stringify({
         requestId,
         lines,

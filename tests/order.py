@@ -1,4 +1,4 @@
-import os
+import os, json, subprocess
 from playwright.sync_api import sync_playwright
 from urllib.parse import unquote
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
@@ -16,9 +16,24 @@ with sync_playwright() as p:
   t.route('https://**',lambda r:r.abort())
   if width==1280:t.route('https://docs.google.com/**',lambda r:r.fulfill(path='order/menu.csv',headers={'Access-Control-Allow-Origin':'*'}))
   else:t.route('https://docs.google.com/**',lambda r:r.abort())
+  integration = width==360 and os.environ.get("FIRESTORE_EMULATOR_HOST")=="127.0.0.1:8899"
+  if integration:
+   attempts=[]
+   def receive(route):
+    assert route.request.headers['x-firebase-appcheck']=='fixture'
+    attempts.append(route.request.post_data)
+    if len(attempts)==1:
+     return route.fulfill(status=503)
+    assert attempts[0]==attempts[1]
+    response=subprocess.check_output(['node','staff-service/checkout-fixture.mjs'],input=attempts[1],text=True,timeout=40)
+    route.fulfill(json=json.loads(response))
+   t.route('**/orders',receive)
+   t.route('**/order/settings.js',lambda r:r.fulfill(content_type='application/javascript',body="export const settings={qr:'order/phonepe.png',endpoint:'/orders'}"))
+   t.route('**/staff/firebase-config.js',lambda r:r.fulfill(content_type='application/javascript',body="export async function getAppCheckToken(){return 'fixture'}"))
   if width==320:
-   t.route('**/order/settings.js',lambda r:r.fulfill(content_type='application/javascript',body="export const settings={upi:'demo@example',qr:'images/logo.png',delivery:true,deliveryFee:20,endpoint:'/test'}"))
-   t.route('**/test',lambda r:r.fulfill(json={'orderId':'TEST'}))
+   t.route('**/staff/firebase-config.js',lambda r:r.fulfill(content_type='application/javascript',body="export async function getAppCheckToken(){return 'fixture'}"))
+   t.route('**/order/settings.js',lambda r:r.fulfill(content_type='application/javascript',body="export const settings={upi:'demo@example',qr:'images/logo.png',delivery:true,deliveryFee:20,endpoint:'/orders'}"))
+   t.route('**/orders',lambda r:r.fulfill(json={'orderId':'TEST'}))
   t.route('https://wa.me/**',lambda r:r.fulfill(body='test'))
   t.route('https://**/*',lambda r:r.fallback() if r.request.url.startswith(('https://wa.me/','https://docs.google.com/')) else r.abort())
   t.goto(url)
@@ -42,7 +57,15 @@ with sync_playwright() as p:
   if width==320:
    t.select_option('[name=mode]','Delivery');t.fill('[name=location]','Example')
   t.click('#checkout')
-  if width==320:
+  if integration:
+   t.set_default_timeout(50000)
+   t.click('#submit')
+   t.wait_for_function('!document.querySelector("#submit").disabled')
+   t.click('#submit')
+   t.get_by_text('Order received').wait_for()
+   assert len(attempts)==2
+   print("Pickup retry, staff board, roles, alert and accept passed")
+  elif width==320:
    t.select_option('[name=method]','UPI');assert '258.00' in t.get_attribute('#launch','href')
    t.click('#submit');assert t.is_visible('#qr')
    t.fill('[name=utr]','123456789012');t.click('#submit');t.get_by_text('Order received').wait_for()
