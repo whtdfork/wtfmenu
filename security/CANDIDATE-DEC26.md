@@ -1,0 +1,12 @@
+# Staff release candidate — December 26
+
+Base: production main `6dd18d10` (public menu recovery). Source for the reviewed backend was `qa/staff-release-safety` (`397d95d`).
+
+- The visible public menu, WhatsApp checkout, existing admin/login, TV-related files, staff PWA, and Firebase configuration remain unchanged from main. The matching backend and named-database config plus local QA/security tooling are added. Draft default-database and Storage rules are for review only, not included in deployment configuration. Old bulk rollout/setup scripts are not imported.
+- Staff-only mode is the default; anonymous requests to the staff API are denied. The public ordering and event endpoints must remain disabled in production until separate approval.
+- Local browser runs used synthetic identity/API and intercepted network: 7 menu pages with Firebase blocked, zoom, 184 ordering choices and three responsive checkout cases, five staff roles (including pending signup), shift expiry, reconnect, printing, and 4 simulated App Check cases. The tests did not send WhatsApp, email, or orders. 8 Node backend/unit/route tests passed, and 6 read-only readiness tests passed. Node available locally was v24, not production Node 22. The Firebase emulator, real App Check/Auth/MFA, notification delivery, TV device, and real staging are still not verified.
+- The prior Dec 24 deployment log reports ticketAlert in asia-south2, but does not establish current health or device delivery; the latest recorded staff HTTP endpoint returned 404. No new resources deployed, no production rules/IAM/records changed, and no real orders created.
+
+## Single handoff after owner is at a computer
+
+Open the owner's Google Cloud Console in one authenticated desktop session. Select and verify the intended project by ID and number, and authorize a **read-only** inspection of existing staff HTTP function status and ticketAlert status in their separate regions, named database, App Check and current rules releases. No commands are required on a phone and no deployment is part of this handoff. Prepare an independent staging project only after authorization; use synthetic test accounts and orders. Record the exact status and test the full checklist in STAFF-RELEASE-CHECKLIST.md (including real-device notifications and legacy TV). Do not merge or deploy this candidate until these gates and the production maintenance window are approved.

@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function editor() {
+      return verified() && request.auth.token.menuEditor == true;
+    }
+    function controller() {
+      return verified() && request.auth.token.tvController == true;
+    }
+    function display() {
+      return verified() && request.auth.token.tvDisplay == true;
+    }
+    match /menu/dynamic_cards {
+      allow get: if true;
+      allow write: if editor();
+    }
+    match /settings/site_settings {
+      allow get: if true;
+      allow write: if editor();
+    }
+    match /moments/{id} {
+      allow read: if resource.data.isActive == true || editor();
+      allow write: if editor();
+    }
+    match /{collection}/{id} {
+      allow read: if collection in ['displaySlides','slides','remoteButtonConfigs','remoteCommands']
+        && (controller() || display());
+      allow write: if collection in ['displaySlides','slides','remoteButtonConfigs','remoteCommands']
+        && controller();
+    }
+    match /customerEvents/{id} {
+      allow read: if editor();
+      // Only the server records events after App Check and rate limits.
+    }
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

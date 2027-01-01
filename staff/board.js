@@ -95,8 +95,9 @@ async function monitor() {
     if (!live) tick();
   }, 10000);
   try {
-    const f =
-      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const f = await import(
+      "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js"
+    );
     f.onSnapshot(
       f.doc(f.getFirestore(auth.app, "cafe-orders"), "config/activity"),
       (snap) => {
@@ -118,8 +119,9 @@ async function alerts() {
   if (!settings.vapidKey || !worker)
     return notice("Alerts enabled while this page is open.");
   try {
-    const sdk =
-      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging.js");
+    const sdk = await import(
+      "https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging.js"
+    );
     const token = await sdk.getToken(sdk.getMessaging(auth.app), {
       vapidKey: settings.vapidKey,
       serviceWorkerRegistration: worker,
@@ -218,7 +220,7 @@ async function api(action, fields = {}) {
     connectivity(false);
     throw error;
   });
-  if (response.status === 403) {
+  if ([401, 403].includes(response.status)) {
     await logout();
     throw Error();
   }
@@ -246,9 +248,12 @@ function ask(title, inputs, ok = "Confirm") {
   $("fields").replaceChildren();
   for (const [name, label, type = "text"] of inputs) {
     const field = el("label", label);
-    const i = el("input", "");
+    const i = el(type === "role" ? "select" : "input", "");
+    if (type === "role")
+      for (const role of ["cook", "cashier", "display"])
+        i.add(new Option(role, role));
     i.name = name;
-    i.type = type;
+    if (type !== "role") i.type = type;
     i.required = true;
     if (name === "reason") i.maxLength = 160;
     if (type === "number") {
@@ -343,6 +348,8 @@ function render() {
           money(o.paise) + (o.paid ? " · Paid by " + o.method : " · Unpaid"),
         ),
       );
+    if (!kitchen && !o.paid && o.pendingUtr)
+      card.append(el("strong","UPI pending verification · UTR " + o.pendingUtr));
     if (o.reason) card.append(el("p", "Kitchen · " + o.reason));
     if (o.paymentIssue)
       card.append(el("strong", "Payment declined · " + o.paymentIssue));
@@ -522,20 +529,89 @@ async function report() {
 async function renderTeam() {
   const { members } = await api("team");
   cards.replaceChildren();
-  if (!members.length) cards.append(el("p", "No staff requests yet."));
+  async function send(email) {
+    try {
+      const sdk = await import(
+        "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js"
+      );
+      await sdk.sendPasswordResetEmail(auth, email);
+      notice(
+        "Password email requested. Ask the employee to check their inbox.",
+      );
+    } catch {
+      notice("Employee saved. Email request failed. Retry from Staff access.");
+    }
+  }
+  control(cards, "Add employee", async () => {
+    const values = await ask(
+      "Add employee",
+      [
+        ["name", "Full name"],
+        ["empId", "Employee ID"],
+        ["email", "Employee email", "email"],
+        ["phone", "Phone (digits only)", "tel"],
+        ["role", "Role", "role"],
+      ],
+      "Create and invite",
+    );
+    if (!values) return;
+    const { email } = await api("addStaff", values);
+    await renderTeam();
+    await send(email);
+  });
+  cards.append(
+    el(
+      "p",
+      "Invite employees by email. Approve their role separately. A paused employee must sign in again after you resume access.",
+    ),
+  );
   for (const m of members) {
     const card = el("article", "");
     card.append(
-      el("h3", m.email || m.uid),
+      el("h3", [m.name, m.empId, m.email || m.uid].filter(Boolean).join(" · ")),
       el("p", (m.role || "Unassigned") + " · " + m.status),
     );
     const actions = el("div", "");
     card.append(actions);
     cards.append(card);
+    const target = { uid: m.uid, revision: m.revision };
+    control(actions, "Activity log", async () => {
+      const { events } = await api("history", target);
+      const log = el("ol", "");
+      for (const e of events)
+        log.append(
+          el(
+            "li",
+            new Date(e.time).toLocaleString() +
+              " · " +
+              e.action +
+              " · " +
+              e.actor,
+          ),
+        );
+      card.querySelector("ol")?.remove();
+      card.append(log);
+    });
+    if (m.status === "deleted") continue;
+    if (m.managed && ["active", "pending"].includes(m.status))
+      control(
+        actions,
+        m.status === "pending" ? "Resend invitation" : "Request password reset",
+        async () => {
+          if (!(await ask("Send password email to " + m.email + "?", [])))
+            return;
+          const { email } = await api("resetPassword", target);
+          await send(email);
+        },
+      );
     const change = (action, label, role) =>
       control(actions, label, async () => {
         if (!(await ask(label + " · " + m.email + "?", [], label))) return;
-        await api(action, { uid: m.uid, revision: m.revision, role });
+        const result = await api(action, { ...target, role });
+        if (result.revocationPending)
+          notice(
+            "Staff access blocked. Firebase token revocation failed. Contact the owner.",
+          );
         await renderTeam();
       });
     if (["pending", "suspended"].includes(m.status)) {
@@ -545,6 +621,7 @@ async function renderTeam() {
     if (m.status === "active") change("pause", "Pause");
     if (m.status === "paused") change("resume", "Resume");
     if (m.status !== "suspended") change("suspend", "Suspend");
+    change("delete", "Permanently remove access");
   }
 }
 async function refresh(force = false) {
@@ -628,49 +705,53 @@ async function start() {
     location.replace("request.html");
     return;
   }
-  const sdk =
-    await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js");
+  const sdk = await import(
+    "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js"
+  );
   auth = (await import("./firebase-config.js")).auth;
   signOut = sdk.signOut;
   const { getAppCheckToken } = await import("./firebase-config.js");
-  appHeaders = async () => ({ "X-Firebase-AppCheck": await getAppCheckToken() });
+  appHeaders = async () => ({
+    "X-Firebase-AppCheck": await getAppCheckToken(),
+  });
   await sdk.setPersistence(auth, sdk.browserLocalPersistence);
   await auth.authStateReady();
   install().catch(() => {});
   $("login").hidden = false;
   const owner = new URLSearchParams(location.search).has("owner");
   const form = $("login");
-  let creating = false;
-  $("register").hidden = owner;
-  function mode(create) {
-    creating = create;
-    $("heading").textContent = owner
-      ? "Admin Login"
-      : create
-        ? "Create account"
-        : "Staff Login";
-    $("submitLogin").textContent = create
-      ? "Send verification email"
-      : "Sign in";
-    $("register").textContent = create ? "Back to sign in" : "Create account";
-    form.password.autocomplete = create ? "new-password" : "current-password";
-    form.password.minLength = create ? 12 : 1;
-    form.password.value = "";
-    notice(
-      owner
-        ? "Owner access requires an authenticator code."
-        : create
-          ? "Use at least 12 characters. Verify your email and sign in to request approval."
-          : "Sign in after email verification to request or check access.",
+  $("heading").textContent = owner ? "Admin Login" : "Staff Login";
+  notice(
+    owner
+      ? "Owner access requires an authenticator code."
+      : "Use your staff invitation to set your password before signing in.",
+  );
+  control($("nav"), "Change password", async () => {
+    const values = await ask(
+      "Change password",
+      [
+        ["current", "Current password", "password"],
+        ["next", "New password (12+ characters)", "password"],
+      ],
+      "Save password",
     );
-  }
-  mode(false);
-  $("register").onclick = () => mode(!creating);
+    if (!values) return;
+    if (values.next.length < 12) return notice("Use at least 12 characters.");
+    const user = auth.currentUser;
+    await sdk.reauthenticateWithCredential(
+      user,
+      sdk.EmailAuthProvider.credential(user.email, values.current),
+    );
+    await sdk.updatePassword(user, values.next);
+    await logout();
+  });
   $("reset").onclick = async () => {
     if (!form.email.reportValidity()) return;
     try {
       await sdk.sendPasswordResetEmail(auth, form.email.value.trim());
-    } catch {}
+    } catch {
+      return notice("Reset request unavailable. Please try again later.");
+    }
     notice(
       "If your account is eligible, check your inbox for reset instructions.",
     );
@@ -679,19 +760,6 @@ async function start() {
     e.preventDefault();
     $("submitLogin").disabled = true;
     try {
-      if (creating) {
-        const { user } = await sdk.createUserWithEmailAndPassword(
-          auth,
-          form.email.value.trim(),
-          form.password.value,
-        );
-        await sdk.sendEmailVerification(user);
-        mode(false);
-        notice(
-          "Check your email. Verify the link, then sign in to request staff access.",
-        );
-        return;
-      }
       try {
         await sdk.signInWithEmailAndPassword(
           auth,
@@ -769,7 +837,7 @@ async function start() {
       notice(
         {
           pending:
-            "Request received. Wait for owner approval, then sign in again.",
+            "Invitation pending. Wait for owner approval, then sign in again.",
           paused: "Access paused. Contact the owner.",
           suspended: "Account suspended. Contact the owner.",
         }[access.status] ||
