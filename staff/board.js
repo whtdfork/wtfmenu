@@ -348,6 +348,8 @@ function render() {
           money(o.paise) + (o.paid ? " · Paid by " + o.method : " · Unpaid"),
         ),
       );
+    if (!kitchen && !o.paid && o.pendingUtr)
+      card.append(el("strong","UPI pending verification · UTR " + o.pendingUtr));
     if (o.reason) card.append(el("p", "Kitchen · " + o.reason));
     if (o.paymentIssue)
       card.append(el("strong", "Payment declined · " + o.paymentIssue));

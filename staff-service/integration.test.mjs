@@ -32,8 +32,10 @@ test(
     const save = (opts = {}) => submit(db, { ...input, ...opts }, items, now);
     try {
       await call("owner", "recipe", { sku, units: 6, product: "MENU-001" });
+      await assert.rejects(save({ method: "UPI", utr: "bad" }));
       const [a, b] = await Promise.all([save(), save()]);
       assert.equal(a.orderId, b.orderId);
+      await assert.rejects(save({method:"UPI",utr:"123456789012"}));
       await assert.rejects(save({ total: 3 }));
       await assert.rejects(call("display", "accept", { id }));
       assert(

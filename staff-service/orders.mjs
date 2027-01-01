@@ -75,7 +75,14 @@ export async function place(tx, input, products, now) {
   const old = await tx.get(path);
   const contact = { name: customer.trim(), phone: "+91" + phone };
   const draft = { mode, table, notes, items, paise };
+  if (input.method === "UPI") {
+    check(typeof input.utr === "string" && /^[0-9]{12}$/.test(input.utr), "Invalid UPI reference");
+    draft.pendingUtr = input.utr;
+  } else {
+    check((input.method === undefined || input.method === "Pay in person") && !input.utr, "Invalid payment method");
+  }
   if (old) {
+    check(old.pendingUtr === draft.pendingUtr, "Changed payment request");
     const saved = await tx.get("contacts/" + requestId);
     check(
       saved?.phone === contact.phone &&
