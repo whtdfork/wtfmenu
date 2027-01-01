@@ -259,6 +259,9 @@ method.onchange = () => {
   pay.elements.utr.required = !$("upi").hidden;
 };
 method.onchange();
+method.addEventListener("change", () => {
+  if (!$("upi").hidden) method.scrollIntoView({ block: "start" });
+});
 details.onsubmit = (e) => {
   e.preventDefault();
   if (!chosen().length) return;

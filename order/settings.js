@@ -1,7 +1,7 @@
 // Set the restaurant UPI address and/or a local merchant QR image path to enable manual payment.
 export const settings = {
   upi: "",
-  qr: "",
+  qr: "order/phonepe.png",
   delivery: false,
   deliveryFee: 0,
   // Optional HTTPS receiver for a future Android order service. Empty uses WhatsApp.

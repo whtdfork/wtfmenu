@@ -20,6 +20,7 @@ with sync_playwright() as p:
    t.route('**/order/settings.js',lambda r:r.fulfill(content_type='application/javascript',body="export const settings={upi:'demo@example',qr:'images/logo.png',delivery:true,deliveryFee:20,endpoint:'/test'}"))
    t.route('**/test',lambda r:r.fulfill(json={'orderId':'TEST'}))
   t.route('https://wa.me/**',lambda r:r.fulfill(body='test'))
+  t.route('https://**/*',lambda r:r.fallback() if r.request.url.startswith(('https://wa.me/','https://docs.google.com/')) else r.abort())
   t.goto(url)
   t.wait_for_selector('article')
   print(width,t.inner_text('#status'),errors)
@@ -46,7 +47,20 @@ with sync_playwright() as p:
    t.click('#submit');assert t.is_visible('#qr')
    t.fill('[name=utr]','123456789012');t.click('#submit');t.get_by_text('Order received').wait_for()
   else:
-   assert t.locator('[name=method] option').count()==1
+   assert t.locator('[name=method] option').count()==2
+   assert not t.is_visible('#upi')
+   t.select_option('[name=method]','UPI')
+   t.wait_for_function('document.querySelector("#qr").naturalWidth > 0')
+   assert t.is_visible('#qr') and not t.is_visible('#launch')
+   assert t.locator("#qr").bounding_box()["y"] + t.locator("#qr").bounding_box()["height"] <= t.locator("#submit").bounding_box()["y"]
+   assert t.evaluate('document.documentElement.scrollWidth')<=width
+   t.click('#submit');assert t.is_visible('#payment')
+   if width==360:
+    t.fill('[name=utr]','123456789012')
+   else:
+    t.select_option('[name=method]','Pay in person')
+    assert not t.is_visible('#qr') and t.is_disabled('[name=utr]')
    t.click('#submit');t.wait_for_url('https://wa.me/**');assert 'Total ₹238' in unquote(t.url)
+   assert ('UPI pending verification · UTR 123456789012' in unquote(t.url)) == (width==360)
   assert not errors,errors
  b.close()
