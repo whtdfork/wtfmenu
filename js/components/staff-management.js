@@ -44,6 +44,34 @@ async function openStaff() {
     };
     parent.append(button);
   }
+  // Firebase allows a verified user to secure only their own account.
+  // This never returns a staff role or renders employee controls.
+  function personalAuthenticator() {
+    if (!current() || !user.emailVerified) return;
+      const factor = sdk.multiFactor(user);
+
+      if (!factor.enrolledFactors.length) control(cards, "Set up authenticator", async () => {
+        let secret;
+        try {
+          secret = await sdk.TotpMultiFactorGenerator.generateSecret(await factor.getSession());
+        } catch {
+          notice("Sign out, sign back in and start authenticator setup again.");
+          return;
+        }
+        ensure();
+        try {
+          const answer = await ask("Enter this private key in your authenticator. Never share it. " + secret.secretKey,
+            [["code","Six-digit code"]], "Link authenticator");
+          ensure();
+          if (!answer) return;
+          if (!/^[0-9]{6}$/.test(answer.code.trim())) return notice("Start setup again and enter six digits.");
+          await factor.enroll(sdk.TotpMultiFactorGenerator.assertionForEnrollment(secret,answer.code.trim()),"Kitchen Studio");
+          lock("Authenticator linked. Sign out and sign back in with a fresh code.");
+        } catch {
+          notice("Could not link the authenticator. Sign in again and use a fresh code.");
+        } finally { if (current()) $("title").textContent = ""; }
+      });
+  }
   function lock(text) {
     if (!current()) return;
     clear();
@@ -77,7 +105,7 @@ async function openStaff() {
         headers: {Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Firebase-AppCheck": check},
         body: JSON.stringify({action, ...fields}), signal: AbortSignal.timeout(12000)
       });
-      if ([401,403].includes(response.status)) lock("Owner access unavailable. Check your session and refresh access.");
+      if ([401,403].includes(response.status) && action !== "access") lock("Owner access unavailable. Check your session and refresh access.");
       if (!response.ok) throw Error("Unavailable");
       const result = await response.json();
       ensure();
@@ -85,19 +113,8 @@ async function openStaff() {
     }
     const access = await api("access");
     if (access.status === "enroll") {
-      const factor = sdk.multiFactor(user);
       notice("Owner access requires an authenticator. Sign out and sign back in with a fresh code after setup.");
-      if (!factor.enrolledFactors.length) control(cards, "Set up authenticator", async () => {
-        const secret = await sdk.TotpMultiFactorGenerator.generateSecret(await factor.getSession());
-        try {
-          const answer = await ask("Enter this private key in your authenticator. Never share it. " + secret.secretKey,
-            [["code","Six-digit code"]], "Link authenticator");
-          ensure();
-          if (!answer) return;
-          await factor.enroll(sdk.TotpMultiFactorGenerator.assertionForEnrollment(secret,answer.code.trim()),"Kitchen Studio");
-          lock("Authenticator linked. Sign out and sign back in with a fresh code.");
-        } finally { $("title").textContent = ""; }
-      });
+      personalAuthenticator();
       return;
     }
     if (access.role !== "owner" || access.status !== "active") return lock("This account does not have restaurant owner access.");
@@ -109,7 +126,14 @@ async function openStaff() {
         if (status.role !== "owner" || status.status !== "active") throw Error();
       } catch { lock("Access check failed. Refresh access to reconnect."); }
     },30000);
-  } catch { lock(user.emailVerified ? "Email verified. Staff service unavailable. No need to resend verification. Your Kitchen Studio session is still active." : "Verification check unavailable. Refresh access to try again."); }
+  } catch {
+    if (!current()) return;
+    cards.replaceChildren();
+    notice(user.emailVerified
+      ? "Email verified. Staff service unavailable. You can still secure your own login. No need to resend verification."
+      : "Verification check unavailable. Refresh access to try again.");
+    personalAuthenticator();
+  }
 }
 $("refresh").onclick = openStaff;
 document.addEventListener("studio-tab", openStaff);

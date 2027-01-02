@@ -13,14 +13,10 @@ const passwordInput = document.getElementById("password");
 const loginBtn = document.getElementById("loginBtn");
 const errorMessage = document.getElementById("errorMessage");
 
-// Log for debugging
-console.log("Login script loaded. Auth instance initialized:", auth);
 
 // 3. Auto-redirect if already logged in
 onAuthStateChanged(auth, (user) => {
     if (user) {
-        // Log user info when authenticated
-        console.log("User already logged in:", user.email);
         window.location.href = "../admin/admin.html";
     }
 });
@@ -53,7 +49,7 @@ loginForm.addEventListener("submit", async (e) => {
         }
         // Successful login will trigger onAuthStateChanged above and redirect to admin panel
     } catch (error) {
-        console.error("Login Error:", error.code, error.message);
+        console.error("Login Error:", error.code);
         
         loginBtn.disabled = false;
         loginBtn.textContent = "Login";

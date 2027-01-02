@@ -49,11 +49,12 @@ const fs = require("node:fs"),
   const js = fs.readFileSync("js/admin.js", "utf8");
   vm.runInContext(
     js.slice(
-      js.indexOf("const eventPages"),
+      js.indexOf("function analyticsText"),
       js.indexOf("function clearElement"),
     ) + "\nasync function loadCustomerEventsStats(){}",
     context,
   );
+  assert.equal(context.analyticsText("<b>&"), "&lt;b&gt;&amp;");
   await context.refreshDashboard();
   assert.deepEqual(requests, []);
   const load = nodes.loadEvents;

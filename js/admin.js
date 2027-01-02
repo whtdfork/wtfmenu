@@ -89,6 +89,9 @@ function renderDashboard(settings, menuCount = 0, activeMomentCount = 0) {
     if (lastUpdatedEl) lastUpdatedEl.textContent = formatTimestamp(settings.lastUpdated);
 }
 
+function analyticsText(value) {
+    return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
 const eventPages = [];
 function eventsSince(date) {
     return eventPages.filter(row => !date || row.data().createdAt?.toMillis() >= date.getTime());
@@ -160,7 +163,7 @@ async function loadDetailedAnalytics() {
     const setDetail = (containerId, stats, label) => {
         const el = document.getElementById(containerId);
         if (!el) return;
-        el.innerHTML = `<strong>${label}</strong><div>Visitors: ${stats.visitors}</div><div>Unique Sessions: ${stats.sessions}</div><div>Page Views: ${stats.pageViews}</div><div>Other Events: ${stats.otherEvents}</div>`;
+        el.innerHTML = `<strong>${analyticsText(label)}</strong><div>Visitors: ${stats.visitors}</div><div>Unique Sessions: ${stats.sessions}</div><div>Page Views: ${stats.pageViews}</div><div>Other Events: ${stats.otherEvents}</div>`;
     };
 
     setDetail('detailedLast7', statsLast7, 'Last 7 days');
@@ -275,7 +278,7 @@ async function loadCustomerEventsStats() {
             card.style.padding = "10px";
             card.style.borderRadius = "8px";
             card.style.border = "1px solid #eef2ff";
-            card.innerHTML = `<small style=\"color:#64748b;\">${evt}</small><div style=\"font-weight:700;font-size:1.2rem;\">${totals.byEvent[evt]}</div>`;
+            card.innerHTML = `<small style=\"color:#64748b;\">${analyticsText(evt)}</small><div style=\"font-weight:700;font-size:1.2rem;\">${analyticsText(totals.byEvent[evt])}</div>`;
             eventsBreakdownEl.appendChild(card);
         });
     }
@@ -294,7 +297,7 @@ async function loadCustomerEventsStats() {
                 row.style.justifyContent = "space-between";
                 row.style.padding = "6px 8px";
                 row.style.borderBottom = "1px dashed #eef2ff";
-                row.innerHTML = `<span>Page ${page}</span><strong>${count}</strong>`;
+                row.innerHTML = `<span>Page ${analyticsText(page)}</span><strong>${count}</strong>`;
                 pageViewsListEl.appendChild(row);
             });
         }
@@ -352,7 +355,7 @@ async function loadCustomerEventsStats() {
             top.style.alignItems = 'center';
 
             const left = document.createElement('div');
-            left.innerHTML = `<strong>${label}</strong>${pageVal ? ` · <span style="color:#0f172a">${pageVal}</span>` : ''}`;
+            left.innerHTML = `<strong>${analyticsText(label)}</strong>${pageVal ? ` · <span style="color:#0f172a">${analyticsText(pageVal)}</span>` : ''}`;
             left.style.fontSize = '0.95rem';
 
             const right = document.createElement('div');
@@ -396,7 +399,7 @@ async function loadCustomerEventsStats() {
             if (detailRows.length === 0) {
                 details.textContent = 'No additional details.';
             } else {
-                details.innerHTML = detailRows.map(r => `<div>${r}</div>`).join('');
+                details.innerHTML = detailRows.map(r => `<div>${analyticsText(r)}</div>`).join('');
             }
 
             // toggle button
@@ -464,7 +467,7 @@ async function loadCustomerEventsStats() {
                     osHeader.style.display = 'flex';
                     osHeader.style.justifyContent = 'space-between';
                     osHeader.style.alignItems = 'center';
-                    osHeader.innerHTML = `<div style="font-weight:600;color:#0f172a">${osName}</div><div style="font-weight:700;color:#0f172a">${osData.total}</div>`;
+                    osHeader.innerHTML = `<div style="font-weight:600;color:#0f172a">${analyticsText(osName)}</div><div style="font-weight:700;color:#0f172a">${analyticsText(osData.total)}</div>`;
                     osRow.appendChild(osHeader);
 
                     const brandsWrap = document.createElement('div');
@@ -504,7 +507,7 @@ async function loadCustomerEventsStats() {
             chip.style.padding = '8px 10px';
             chip.style.borderRadius = '8px';
             chip.style.border = '1px solid #eef2ff';
-            chip.innerHTML = `<small style=\"color:#64748b;display:block;\">${k}</small><strong style=\"display:block;\">${map[k]}</strong>`;
+            chip.innerHTML = `<small style=\"color:#64748b;display:block;\">${analyticsText(k)}</small><strong style=\"display:block;\">${analyticsText(map[k])}</strong>`;
             el.appendChild(chip);
         });
     };

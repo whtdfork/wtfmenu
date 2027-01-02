@@ -14,7 +14,7 @@ const {chromium} = require('playwright-core');
  await page.route("**/*",async r=>{
  const url=new URL(r.request().url()),p=url.pathname;
  const js=body=>r.fulfill({contentType:"application/javascript",headers:{"Access-Control-Allow-Origin":"*"},body});
- if(p.endsWith("/firebase-auth.js"))return js("export function onAuthStateChanged(){} export function multiFactor(){return {enrolledFactors:[]}} export function signOut(){}");
+ if(p.endsWith("/firebase-auth.js"))return js("export function onAuthStateChanged(){} export function multiFactor(){return {enrolledFactors:[],getSession:async()=>({}),enroll:async()=>{}}} export const TotpMultiFactorGenerator={generateSecret:async()=>({secretKey:'synthetic-key'}),assertionForEnrollment:()=>({})}; export function signOut(){}");
  if(p.endsWith("/firebase-firestore.js"))return js("export const doc=0,getDoc=0,setDoc=0,collection=0,getDocs=0,query=0,where=0,serverTimestamp=0,Timestamp=0,orderBy=0,startAfter=0,limit=0");
  if(url.host!=="localhost")return r.abort();
  if(p==="/js/firebase-config.js")return js("export const db={},auth={currentUser:{emailVerified:"+ (mode!=="unverified")+",reload:async()=>{},getIdToken:async()=>'fixture'}}");
@@ -42,6 +42,14 @@ const {chromium} = require('playwright-core');
  await page.locator('#staff-message').filter({hasText:new RegExp(({unverified:'Verify your',restricted:'does not have',enroll:'requires an authenticator',denied:'unavailable',owner:'verified'})[mode])}).waitFor();
  assert.deepEqual(actions,mode==="unverified"?[]:mode==="owner"?["access","team"]:["access"]);
  assert.equal(await page.getByText("Add employee",{exact:true}).count(),mode==="owner"?1:0);
+ if(mode==='denied'||mode==='enroll'){
+ await page.getByText('Set up authenticator',{exact:true}).click();
+ await page.fill('#staff-fields [name=code]','123456');
+ await page.click('#staff-confirm');
+ await page.getByText('Authenticator linked.',{exact:false}).waitFor();
+ assert.equal(await page.innerText('#staff-title'),'');
+ assert.deepEqual(actions,['access']);
+ }
  if(mode==='owner'){
  await page.getByText('Create with temporary password',{exact:true}).click();
  for(const [field,value] of Object.entries({name:'Example',email:'test@example.invalid',password:'demo-only-123'})) await page.fill('#staff-fields [name='+field+']',value);
