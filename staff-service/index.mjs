@@ -3,7 +3,7 @@ import { invite } from "./invite.mjs";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { recipients } from "./alerts.mjs";
-import { manage, permitted, requestAccess } from "./access.mjs";
+import { teamActor, manage, permitted, requestAccess } from "./access.mjs";
 import { verifiedApp } from "./verify-app.mjs";
 import { eventRecord } from "./event.mjs";
 import { initializeApp } from "firebase-admin/app";
@@ -79,7 +79,11 @@ export async function handleRequest(req, res) {
       return res.json(await requestAccess(db, user, now));
     }
     const staff = (await db.doc("staff/" + user.uid).get()).data();
-    if (!permitted(user, staff)) return res.sendStatus(403);
+    if (
+      !permitted(user, staff) ||
+      (staff.role === "admin" && !user.firebase?.sign_in_second_factor)
+    )
+      return res.sendStatus(403);
     if (req.body.action === "alerts") {
       const token = req.body.token;
       if (
@@ -106,7 +110,7 @@ export async function handleRequest(req, res) {
         "resume",
       ].includes(req.body.action)
     ) {
-      if (staff.role !== "owner") return res.sendStatus(403);
+      if (!teamActor(user, staff)) return res.sendStatus(403);
       const b = req.body;
       if (
         ["createWithPassword", "addStaff", "resetPassword"].includes(b.action)

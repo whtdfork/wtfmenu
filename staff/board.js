@@ -554,7 +554,7 @@ async function refresh(force = false) {
       $("role").textContent = board.role;
       $("nav").hidden = false;
       $("history").hidden = ["display", "cook"].includes(board.role);
-      $("team").hidden = board.role !== "owner";
+      $("team").hidden = !["owner", "admin"].includes(board.role);
       $("report").hidden = ![
         "owner",
         "cashier",
@@ -620,7 +620,10 @@ async function start() {
     return;
   }
   if (!settings.staffEndpoint && !settings.endpoint) {
-    sessionStorage.setItem("wdfLoginNotice","Staff access is being validated. Please try again later.");
+    sessionStorage.setItem(
+      "wdfLoginNotice",
+      "Staff access is being validated. Please try again later.",
+    );
     await logout();
     return;
   }

@@ -1,6 +1,6 @@
 import { verifier } from "./setup.mjs";
 import { randomUUID } from "node:crypto";
-import { permitted } from "./access.mjs";
+import { teamActor, canAssign } from "./access.mjs";
 
 // Reserve a server-generated UID before the external call. A retry can only
 // recover the identity created by this reservation, never adopt by email.
@@ -29,7 +29,7 @@ export async function invite(db, auth, user, b, now) {
   const owner = db.doc("staff/" + user.uid);
   async function guard(tx) {
     const who = (await tx.get(owner)).data();
-    if (!user.email_verified || who?.role !== "owner" || !permitted(user, who))
+    if (!teamActor(user, who) || !canAssign(who.role, b.role))
       throw Error("Forbidden");
   }
   const check = temporary ? await verifier(b.password) : null;

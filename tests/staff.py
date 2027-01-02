@@ -27,7 +27,7 @@ with sync_playwright() as p:
             payload=r.request.post_data_json
             action=payload['action']
             if action=='access':r.fulfill(json=dict(status=role if role in ('pending','paused','suspended','deleted') else 'active',role=role))
-            elif action=='team':r.fulfill(json=dict(members=[dict(email='staff@example.org',uid='abc',status='pending',revision=0)]))
+            elif action=='team':r.fulfill(json=dict(actorRole=role,members=[dict(email='staff@example.org',uid='abc',status='pending',revision=0)]))
             elif action=='board':r.fulfill(json=dict(role=role,orders=[ticket],day='2026-12-24'))
             elif action=='report':r.fulfill(json=dict(totals=dict(cash=0,upi=0),payments=[],usage=[],counts=[],recipes={}))
             else:
@@ -66,7 +66,7 @@ with sync_playwright() as p:
             continue
         page.wait_for_selector('article')
         if role in ('admin','manager','accountant'):
-            assert not page.locator('#team').is_visible()
+            assert page.locator('#team').is_visible()==(role=='admin')
             assert not page.locator('article button').count()
             assert page.locator('#report').is_visible()==(role!='manager')
             assert page.locator('#active').is_visible()==(role!='accountant')
@@ -77,6 +77,12 @@ with sync_playwright() as p:
             assert not page.get_by_text('Verify UPI').count()
             page.get_by_text('Start cooking').click()
             page.get_by_text('Ready',exact=True).wait_for()
+        if role=='admin':
+            page.click('#team')
+            page.get_by_text('Create staff account',exact=True).click()
+            assert page.locator('#fields option').count()==5
+            assert page.locator('#fields option[value=admin]').count()==0
+            page.click('#cancel')
         if role=='owner':
             page.click('#team')
             page.get_by_text('Approve as cook').wait_for()

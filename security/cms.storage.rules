@@ -1,0 +1,39 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function editor() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && (request.auth.token.get('wdfStudio', false) == true || request.auth.token.get('menuEditor', false) == true);
+    }
+    // Menu images rules
+    match /menu/{fileName=**} {
+      allow read;
+      allow write: if editor();
+    }
+
+    // Moments engine assets (animations, images, audio)
+    match /moments/{fileName=**} {
+      allow read;
+      allow write: if editor();
+    }
+
+    // General files uploaded from the Firebase Files tab
+    match /general_files/{fileName=**} {
+      allow read;
+      allow write: if editor();
+    }
+
+    // // Added rules for display-slides to allow authenticated uploads
+    match /display-slides/{fileName=**} {
+      allow read;
+      allow write: if request.auth != null;
+    }
+
+    // Block all other unspecified path writes
+    match /{allPaths=**} {
+      allow read;
+      allow write: if false;
+    }
+  }
+}

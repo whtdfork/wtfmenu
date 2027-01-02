@@ -1,4 +1,18 @@
 const roles = ["cook", "cashier", "display", "manager", "accountant", "admin"];
+export function teamActor(user, record) {
+  return Boolean(
+    user.email_verified &&
+      user.firebase?.sign_in_second_factor &&
+      ["owner", "admin"].includes(record?.role) &&
+      permitted(user, record),
+  );
+}
+export function canAssign(actor, role) {
+  return (
+    roles.includes(role) &&
+    (actor === "owner" || (actor === "admin" && role !== "admin"))
+  );
+}
 export function permitted(user, record) {
   return !!(
     record?.active === true &&
@@ -22,6 +36,12 @@ export async function requestAccess(db, user, now) {
         current.email === user.email
       )
         return { status: "setup" };
+      if (
+        current.role === "admin" &&
+        permitted(user, current) &&
+        !user.firebase?.sign_in_second_factor
+      )
+        return { status: "enroll" };
       if (permitted(user, current))
         return { status: "active", role: current.role };
       if (
@@ -45,13 +65,18 @@ export async function manage(db, user, b, now) {
   const owner = db.doc("staff/" + user.uid);
   return db.runTransaction(async (tx) => {
     const who = (await tx.get(owner)).data();
-    if (!user.email_verified || who?.role !== "owner" || !permitted(user, who))
-      throw Error("Forbidden");
+    if (!teamActor(user, who)) throw Error("Forbidden");
     if (b.action === "team") {
       const docs = (await tx.get(db.collection("staff"))).docs;
       return {
+        actorRole: who.role,
         members: docs
-          .filter((d) => d.data().role !== "owner")
+          .filter(
+            (d) =>
+              d.id !== user.uid &&
+              d.data().role !== "owner" &&
+              (who.role === "owner" || canAssign(who.role, d.data().role)),
+          )
           .map((d) => {
             const { email, role, status, revision } = d.data();
             const { name, empId, managed } = d.data();
@@ -79,6 +104,7 @@ export async function manage(db, user, b, now) {
     if (
       !record?.email ||
       record.role === "owner" ||
+      (who.role === "admin" && !canAssign(who.role, record.role)) ||
       !Number.isInteger(b.revision) ||
       b.revision !== record.revision
     )
@@ -115,7 +141,7 @@ export async function manage(db, user, b, now) {
     if (
       b.action === "approve" &&
       ["pending", "suspended"].includes(record.status) &&
-      roles.includes(b.role)
+      canAssign(who.role, b.role)
     ) {
       Object.assign(change, {
         role: b.role,

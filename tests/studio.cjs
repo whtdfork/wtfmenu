@@ -28,7 +28,7 @@ const {chromium} = require('playwright-core');
  actions.push(body.action);
  if(mode==='denied')return r.fulfill({status:403});
  if(body.action==='access')return r.fulfill({json:['owner','pilot'].includes(mode)?{status:'active',role:'owner'}:{status:mode}});
- return r.fulfill({json:{members:[{email:"employee@example.invalid",uid:"fixture",revision:1,status:"active",role:"cook",managed:true}]}});
+ return r.fulfill({json:{actorRole:'owner',members:[{email:"employee@example.invalid",uid:"fixture",revision:1,status:"active",role:"cook",managed:true}]}});
  }
  if(p==='/js/moments.js')return js("");
  if(p.startsWith('/js/components/')&&!/\/(auth|navigation|staff-management)\.js$/.test(p))return js("export function initFirebaseFileUpload(){} export function loadFirebaseFiles(){} export function initMomentsMediaUpload(){} export function loadMomentsMedia(){} export function initMomentsMediaPicker(){} export function loadDynamicMenu(){} export function setupImageModal(){}");
@@ -41,7 +41,7 @@ const {chromium} = require('playwright-core');
  assert.equal(await page.innerText('#pageTitle'),'Staff Management');
  await page.locator('#staff-message').filter({hasText:new RegExp(({unverified:'Verify your',restricted:'does not have',enroll:'requires an authenticator',denied:'unavailable',pilot:'paused for security checks',owner:'verified'})[mode])}).waitFor();
  assert.deepEqual(actions,mode==="unverified"?[]:mode==="owner"?["access","team"]:["access"]);
- assert.equal(await page.getByText("Add employee",{exact:true}).count(),mode==="owner"?1:0);
+ assert.equal(await page.getByText("Invite by email",{exact:true}).count(),mode==="owner"?1:0);
  if(mode==='denied'||mode==='enroll'){
  await page.getByText('Set up authenticator',{exact:true}).click();
  await page.fill('#staff-fields [name=code]','123456');
@@ -51,13 +51,13 @@ const {chromium} = require('playwright-core');
  assert.deepEqual(actions,['access']);
  }
  if(mode==='owner'){
- await page.getByText('Create with temporary password',{exact:true}).click();
+ await page.getByText('Create staff account',{exact:true}).click();
  for(const [field,value] of Object.entries({name:'Example',email:'test@example.invalid',password:'demo-only-123'})) await page.fill('#staff-fields [name='+field+']',value);
  await page.selectOption('#staff-fields select','manager');
  await page.click('#staff-confirm');
  await page.getByText('Account created.',{exact:false}).waitFor();
  assert(actions.includes('createWithPassword'));
- await page.getByText('Add employee',{exact:true}).click();
+ await page.getByText('Invite by email',{exact:true}).click();
  assert.equal(await page.locator('#staff-fields select option').count(),6);
  await page.click('#staff-cancel');
  await page.getByText("Pause",{exact:true}).click();

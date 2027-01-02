@@ -1,11 +1,11 @@
 export function ask($, el, title, inputs, ok = "Confirm") {
   $("title").textContent = title;
   $("fields").replaceChildren();
-  for (const [name, label, type = "text"] of inputs) {
+  for (const [name, label, type = "text", choices] of inputs) {
     const field = el("label", label);
     const i = el(type === "role" ? "select" : "input", "");
     if (type === "role")
-      for (const role of [
+      for (const role of choices ?? [
         "cook",
         "cashier",
         "display",
@@ -49,7 +49,9 @@ export function ask($, el, title, inputs, ok = "Confirm") {
 
 export async function renderTeam(context) {
   const { cards, api, auth, control, ask, notice, el } = context;
-  const { members } = await api("team");
+  const { members, actorRole } = await api("team");
+  const choices = ["cook", "cashier", "display", "manager", "accountant"];
+  if (actorRole === "owner") choices.push("admin");
   cards.replaceChildren();
   async function send(email) {
     try {
@@ -64,13 +66,13 @@ export async function renderTeam(context) {
       notice("Employee saved. Email request failed. Retry from Staff access.");
     }
   }
-  control(cards, "Create with temporary password", async () => {
+  control(cards, "Create staff account", async () => {
     const values = await ask(
       "Create staff account",
       [
         ["name", "Full name"],
         ["email", "Email", "email"],
-        ["role", "Role", "role"],
+        ["role", "Role", "role", choices],
         ["password", "Unique temporary password (12+ characters)", "password"],
       ],
       "Create account",
@@ -95,15 +97,15 @@ export async function renderTeam(context) {
       "Account created. Share the temporary password privately. Staff verify their email and choose a new password at first login.",
     );
   });
-  control(cards, "Add employee", async () => {
+  control(cards, "Invite by email", async () => {
     const values = await ask(
-      "Add employee",
+      "Invite by email",
       [
         ["name", "Full name"],
         ["empId", "Employee ID"],
         ["email", "Employee email", "email"],
         ["phone", "Phone (digits only)", "tel"],
-        ["role", "Role", "role"],
+        ["role", "Role", "role", choices],
       ],
       "Create and invite",
     );
@@ -115,7 +117,7 @@ export async function renderTeam(context) {
   cards.append(
     el(
       "p",
-      "Invite employees by email. Approve their role separately. A paused employee must sign in again after you resume access.",
+      "Create an account with a temporary password, or invite by email and approve separately. Staff must verify their email and choose a private password.",
     ),
   );
   for (const m of members) {
@@ -168,15 +170,7 @@ export async function renderTeam(context) {
         await renderTeam(context);
       });
     if (["pending", "suspended"].includes(m.status)) {
-      for (const role of [
-        "cashier",
-        "cook",
-        "display",
-        "manager",
-        "accountant",
-        "admin",
-      ])
-        change("approve", "Approve as " + role, role);
+      for (const role of choices) change("approve", "Approve as " + role, role);
     }
     if (m.status === "active") change("pause", "Pause");
     if (m.status === "paused") change("resume", "Resume");

@@ -1105,3 +1105,14 @@ body {
 #staff-modal::backdrop { background: #24140ca6; }
 #staff-fields label { display: grid; gap: .4rem; margin-block: .9rem; }
 #staff-fields :is(input, select) { padding: .6rem; border: 1px solid #aa988c; border-radius: 8px; }
+
+#tab-staff-management #staff-members > button:first-child {
+  background: #981c28;
+  font-weight: 700;
+  padding: 14px 22px;
+  box-shadow: 0 3px 8px #5d0b1520;
+}
+#staff-fields input, #staff-fields select { box-sizing: border-box; width: 100%; min-width: 0; }
+#staff-fields label { font-weight: 600; min-width: 0; }
+#staff-modal #staff-confirm { background: #981c28; }
+#staff-modal #staff-cancel { background: #f7eee7; color: #46251c; }

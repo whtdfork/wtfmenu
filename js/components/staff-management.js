@@ -128,7 +128,7 @@ async function openStaff() {
         const status = await api("access");
         if (status.role !== "owner" || status.status !== "active") throw Error();
       } catch { lock("Access check failed. Refresh access to reconnect."); }
-    },30000);
+    },60000);
   } catch {
     if (!current()) return;
     cards.replaceChildren();
