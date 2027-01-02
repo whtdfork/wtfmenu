@@ -15,9 +15,7 @@ const firebaseConfig = {
 };
 
 // Initialize Firebase services
-const app = location.pathname.includes("/staff/")
-  ? initializeApp(firebaseConfig, "staff")
-  : initializeApp(firebaseConfig);
+const app = initializeApp(firebaseConfig);
 // App Check must be initialized before the first Firebase service is used.
 // Keep public menu reads available during the unenforced monitoring rollout.
 let client;

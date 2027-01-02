@@ -7,7 +7,13 @@ No Firebase configuration, rules, registration or live endpoint has changed.
 
 ## Flow
 
-Sign in to Kitchen Studio and select Staff Management. The dedicated owner entry is staff/index.html?owner.
+Sign in to Kitchen Studio and select Staff Management. Everyone starts at admin/login.html. Signed wdfStudio or menuEditor claims on a
+verified account select Kitchen Studio. These are navigation hints only. Staff
+access always requires a backend check. Restaurant admins receive a read-only
+board and totals, without CMS edit or staff-management privileges. The owner
+can open the order board from Staff Management after server approval.
+Old staff bookmarks redirect signed-out users to the same sign-in form.
+The old named staff session is ignored. Users sign in again after migration.
 A website editor alone cannot manage employees. The staff service verifies
 App Check, revocation, verified email, shift, membership and owner MFA.
 Use Add employee, then approve the intended role separately. Employees set

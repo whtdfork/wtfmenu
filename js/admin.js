@@ -583,8 +583,9 @@ function initSettingsListeners() {
 let isAppInitialized = false;
 
 // Initialize Auth Guard & App Bootstrapping
+const studioUid = auth.currentUser?.uid;
 onAuthStateChanged(auth, async (user) => {
-    if (!user) {
+    if (!user || user.uid !== studioUid) {
         window.location.href = "../admin/login.html";
     } else {
 

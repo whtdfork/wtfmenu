@@ -119,6 +119,7 @@ async function openStaff() {
     }
     if (access.role !== "owner" || access.status !== "active") return lock("This account does not have restaurant owner access.");
     await renderTeam({auth, cards, control, notice, api, el, ask});
+    control(cards, "Open order board", () => location.assign("../staff/index.html"));
     notice("Owner access verified.");
     timer = setInterval(async () => {
       try {

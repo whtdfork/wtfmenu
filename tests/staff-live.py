@@ -48,13 +48,14 @@ with sync_playwright() as p:
         t.goto(site+path)
         return t
     def login(t,who):
-        t.fill('[name=email]',who+'@example.invalid')
-        t.fill('[name=password]','practice-only-123')
-        t.click('#submitLogin')
+        t.fill('#email',who+'@example.invalid')
+        t.fill('#password','practice-only-123')
+        t.click('#loginBtn')
     def click(t,label):
         t.get_by_role("button",name=label,exact=True).first.click()
     owner=page('/staff/index.html?owner')
     login(owner,'owner')
+    click(owner,'Staff access')
     click(owner,'Add employee')
     for k,v in dict(name='Example Cook',empId='TEST1',phone='9000000000',email='cook@example.invalid').items():
         owner.fill('#fields [name='+k+']',v)
@@ -99,6 +100,7 @@ with sync_playwright() as p:
     employee.get_by_text('· ready',exact=False).first.wait_for()
     print('Same ticket received and prepared')
     owner.reload()
+    click(owner,"Staff access")
     owner.get_by_text("cook · active").wait_for()
     click(owner,'Open tickets')
     ticket=owner.locator('article').filter(has_text='123456789012')
@@ -113,7 +115,7 @@ with sync_playwright() as p:
     print('Unpaid UPI, authorized confirmation and handover passed')
     change('Pause')
     owner.get_by_text('cook · paused').wait_for()
-    employee.locator('#submitLogin').wait_for()
+    employee.locator('#loginBtn').wait_for()
     print('Session revoked')
     change('Resume')
     owner.get_by_text('cook · active').wait_for()
@@ -139,8 +141,8 @@ with sync_playwright() as p:
     assert direct(before,'board')==403
     assert direct(before,'finishSetup')==403
     temp=page('/staff/index.html')
+    temp.once('dialog',lambda dialog:dialog.accept())
     login(temp,'temp')
-    temp.click('#confirm')
     temp.get_by_text('Open the verification link',exact=False).wait_for()
     assert not temp.locator('#nav').is_visible()
     codes=p.request.new_context().get(auth+'/emulator/v1/projects/demo-cafe/oobCodes').json()['oobCodes']
@@ -161,9 +163,9 @@ with sync_playwright() as p:
     assert direct(verified,'board')==403
     assert not sign_in('practice-only-123').ok
     assert direct(sign_in('new-private-456').json()['idToken'],'team')==403
-    temp.fill('[name=email]','temp@example.invalid')
-    temp.fill('[name=password]','new-private-456')
-    temp.click('#submitLogin')
+    temp.fill('#email','temp@example.invalid')
+    temp.fill('#password','new-private-456')
+    temp.click('#loginBtn')
     temp.locator('#nav').wait_for()
     print('Temporary login, verification, password change and new login passed')
     browser.close()

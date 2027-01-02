@@ -245,7 +245,7 @@ async function logout() {
   $("paper").replaceChildren();
   $("modal").close();
   await signOut(auth);
-  location.reload();
+  location.replace("../admin/login.html");
 }
 function ask(...args) {
   return showDialog($, el, ...args);
@@ -602,25 +602,6 @@ async function refresh(force = false) {
   }
 }
 async function start() {
-  if (settings.staffEndpoint) {
-    try {
-      const response = await fetch(
-        settings.staffEndpoint.replace(/staff$/, "health"),
-        { cache: "no-store", signal: AbortSignal.timeout(12000) },
-      );
-      if (!(await response.json()).staff) throw Error();
-    } catch {
-      location.replace("request.html");
-      return;
-    }
-  }
-  if (
-    (!settings.staffEndpoint && !settings.endpoint) ||
-    !settings.appCheckKey
-  ) {
-    location.replace("request.html");
-    return;
-  }
   const sdk = await import(
     "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js"
   );
@@ -633,15 +614,11 @@ async function start() {
   await sdk.setPersistence(auth, sdk.browserLocalPersistence);
   await auth.authStateReady();
   install().catch(() => {});
-  $("login").hidden = false;
-  const owner = new URLSearchParams(location.search).has("owner");
-  const form = $("login");
-  $("heading").textContent = owner ? "Admin Login" : "Staff Login";
-  notice(
-    owner
-      ? "Owner access requires an authenticator code."
-      : "Use your temporary password or set a password from your invitation.",
-  );
+  if (!auth.currentUser?.emailVerified) {
+    if (auth.currentUser) await signOut(auth);
+    location.replace("../admin/login.html");
+    return;
+  }
   control($("nav"), "Change password", async () => {
     const values = await ask(
       "Change password",
@@ -661,64 +638,6 @@ async function start() {
     await sdk.updatePassword(user, values.next);
     await logout();
   });
-  $("reset").onclick = async () => {
-    if (!form.email.reportValidity()) return;
-    try {
-      await sdk.sendPasswordResetEmail(auth, form.email.value.trim());
-    } catch {
-      return notice("Reset request unavailable. Please try again later.");
-    }
-    notice(
-      "If your account is eligible, check your inbox for reset instructions.",
-    );
-  };
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    $("submitLogin").disabled = true;
-    try {
-      try {
-        await sdk.signInWithEmailAndPassword(
-          auth,
-          form.email.value,
-          form.password.value,
-        );
-      } catch (error) {
-        if (error.code !== "auth/multi-factor-auth-required") throw error;
-        const resolver = sdk.getMultiFactorResolver(auth, error);
-        const hint = resolver.hints.find((h) => h.factorId === "totp");
-        if (!hint) throw error;
-        const answer = await ask("Authenticator code", [
-          ["otp", "6-digit code"],
-        ]);
-        if (!answer) return;
-        await resolver.resolveSignIn(
-          sdk.TotpMultiFactorGenerator.assertionForSignIn(hint.uid, answer.otp),
-        );
-      }
-      if (!auth.currentUser.emailVerified) {
-        if (
-          await ask(
-            "Email verification required",
-            [],
-            "Send verification email",
-          )
-        )
-          await sdk.sendEmailVerification(auth.currentUser);
-        notice(
-          "Open the verification link, then sign in again to finish setup.",
-        );
-        return;
-      }
-      await enter();
-    } catch {
-      notice("Sign-in failed. Check your account and authenticator.");
-    } finally {
-      if (!board) await signOut(auth);
-      $("submitLogin").disabled = false;
-      form.password.value = "";
-    }
-  };
-
   async function enter() {
     const token = await auth.currentUser.getIdTokenResult();
     expires = Number(token.claims.auth_time) * 1000 + 43200000;
@@ -737,11 +656,7 @@ async function start() {
         ],
         "Change password",
       );
-      if (
-        !values ||
-        values.next !== values.repeat ||
-        values.next === form.password.value
-      )
+      if (!values || values.next !== values.repeat)
         return notice(
           "Use a different password and enter it twice. Sign in again.",
         );
@@ -794,18 +709,24 @@ async function start() {
       );
       return;
     }
-    if (owner && access.role !== "owner") {
-      notice("Use Staff Login for this account.");
-      return;
-    }
-    if (owner) view = "team";
-    form.hidden = true;
+    if (
+      ![
+        "owner",
+        "admin",
+        "manager",
+        "cook",
+        "cashier",
+        "accountant",
+        "display",
+      ].includes(access.role)
+    )
+      return notice("Unknown role. Contact the owner.");
     $("exit").hidden = false;
 
     await refresh(true);
     if (!board) {
       await signOut(auth);
-      form.hidden = false;
+
       return;
     }
     $("exit").onclick = logout;
@@ -826,15 +747,14 @@ async function start() {
     });
     monitor();
   }
-  if (auth.currentUser?.emailVerified) {
-    form.hidden = true;
-    try {
-      await enter();
-    } finally {
-      if (!board) {
-        form.hidden = false;
-        await signOut(auth);
-      }
+  try {
+    await enter();
+  } catch {
+    notice("Staff service unavailable. Please try again later.");
+  } finally {
+    if (!board && !stopped) {
+      sessionStorage.setItem("wdfLoginNotice", $("notice").textContent);
+      await logout();
     }
   }
 }

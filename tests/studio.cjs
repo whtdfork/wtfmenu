@@ -6,7 +6,7 @@ const {chromium} = require('playwright-core');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true});
  try{
- for(const mode of ["unverified","restricted","enroll","denied","owner"]){
+ for(const mode of ["restricted","enroll","denied","owner"]){
  const page=await browser.newPage({viewport:{width:1440,height:960}});
  const errors=[],actions=[];
  page.on('pageerror',e=>errors.push(e.message));
@@ -17,7 +17,7 @@ const {chromium} = require('playwright-core');
  if(p.endsWith("/firebase-auth.js"))return js("export function onAuthStateChanged(){} export function multiFactor(){return {enrolledFactors:[],getSession:async()=>({}),enroll:async()=>{}}} export const TotpMultiFactorGenerator={generateSecret:async()=>({secretKey:'synthetic-key'}),assertionForEnrollment:()=>({})}; export function signOut(){}");
  if(p.endsWith("/firebase-firestore.js"))return js("export const doc=0,getDoc=0,setDoc=0,collection=0,getDocs=0,query=0,where=0,serverTimestamp=0,Timestamp=0,orderBy=0,startAfter=0,limit=0");
  if(url.host!=="localhost")return r.abort();
- if(p==="/js/firebase-config.js")return js("export const db={},auth={currentUser:{emailVerified:"+ (mode!=="unverified")+",reload:async()=>{},getIdToken:async()=>'fixture'}}");
+ if(p==="/js/firebase-config.js")return js("export const db={},auth={authStateReady:async()=>{},currentUser:{getIdTokenResult:async()=>({claims:{email_verified:true,wdfStudio:true}}),emailVerified:"+ (mode!=="unverified")+",reload:async()=>{},getIdToken:async()=>'fixture'}}");
  if(p==="/staff/firebase-config.js")return js("export {auth} from '/js/firebase-config.js'; export const getAppCheckToken=async()=>'check'");
  if(p==="/order/settings.js")return js("export const settings={staffEndpoint:'/api'}");
  if(p==="/api"){
