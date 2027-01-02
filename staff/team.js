@@ -5,11 +5,23 @@ export function ask($, el, title, inputs, ok = "Confirm") {
     const field = el("label", label);
     const i = el(type === "role" ? "select" : "input", "");
     if (type === "role")
-      for (const role of ["cook", "cashier", "display"])
+      for (const role of [
+        "cook",
+        "cashier",
+        "display",
+        "manager",
+        "accountant",
+        "admin",
+      ])
         i.add(new Option(role, role));
     i.name = name;
     if (type !== "role") i.type = type;
     i.required = true;
+    if (type === "password" && name !== "current") {
+      i.minLength = 12;
+      i.maxLength = 128;
+      i.autocomplete = "new-password";
+    }
     if (name === "reason") i.maxLength = 160;
     if (type === "number") {
       i.min = 0;
@@ -52,6 +64,37 @@ export async function renderTeam(context) {
       notice("Employee saved. Email request failed. Retry from Staff access.");
     }
   }
+  control(cards, "Create with temporary password", async () => {
+    const values = await ask(
+      "Create staff account",
+      [
+        ["name", "Full name"],
+        ["email", "Email", "email"],
+        ["role", "Role", "role"],
+        ["password", "Unique temporary password (12+ characters)", "password"],
+      ],
+      "Create account",
+    );
+    if (!values) return;
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(values.email.trim().toLowerCase()),
+    );
+    const empId =
+      "web-" +
+      Array.from(new Uint8Array(digest).slice(0, 14), (n) =>
+        n.toString(16).padStart(2, "0"),
+      ).join("");
+    try {
+      await api("createWithPassword", { ...values, empId });
+    } finally {
+      values.password = "";
+    }
+    await renderTeam(context);
+    notice(
+      "Account created. Share the temporary password privately. Staff verify their email and choose a new password at first login.",
+    );
+  });
   control(cards, "Add employee", async () => {
     const values = await ask(
       "Add employee",
@@ -103,7 +146,7 @@ export async function renderTeam(context) {
       card.append(log);
     });
     if (m.status === "deleted") continue;
-    if (m.managed && ["active", "pending"].includes(m.status))
+    if (m.managed && ["active", "pending", "setup"].includes(m.status))
       control(
         actions,
         m.status === "pending" ? "Resend invitation" : "Request password reset",
@@ -125,7 +168,14 @@ export async function renderTeam(context) {
         await renderTeam(context);
       });
     if (["pending", "suspended"].includes(m.status)) {
-      for (const role of ["cashier", "cook", "display"])
+      for (const role of [
+        "cashier",
+        "cook",
+        "display",
+        "manager",
+        "accountant",
+        "admin",
+      ])
         change("approve", "Approve as " + role, role);
     }
     if (m.status === "active") change("pause", "Pause");

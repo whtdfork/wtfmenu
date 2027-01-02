@@ -1,13 +1,13 @@
 # Website staff access and checkout
 
-Branch base is qa/ordering-emulators at 3852815. All mobile work is frozen.
+Web-only branch feature/web-first-password starts at main feb031a. All mobile work is frozen.
 The original local ZIP and its backup are separate from this checkout.
 The existing WhatsApp default, PhonePe QR and public menu remain in place.
 No Firebase configuration, rules, registration or live endpoint has changed.
 
 ## Flow
 
-Open the owner link from admin/login.html to staff/index.html?owner.
+Sign in to Kitchen Studio and select Staff Management. The dedicated owner entry is staff/index.html?owner.
 A website editor alone cannot manage employees. The staff service verifies
 App Check, revocation, verified email, shift, membership and owner MFA.
 Use Add employee, then approve the intended role separately. Employees set
@@ -16,7 +16,7 @@ verify their email before entering the board.
 
 Only the service creates staff membership. Public Firebase identities without
 membership are restricted. A server-only employeeIds document reserves a UID
-for retries before Auth creation. Credentials are never stored there. Retry a
+for retries before Auth creation. Only a salted scrypt verifier is retained during temporary setup, never the password. Retry a
 lost response with the same employee ID and profile. A conflicting email or
 changed profile requires manual review. An interrupted setup may leave an
 unprivileged Auth identity or reserved ID. Do not auto-link by email.
@@ -61,6 +61,33 @@ Only the seeded demo owner gets a synthetic MFA claim. App Check and the
 catalogue feed are fixtures. Auth password setup uses the emulator action
 code. No actual inbox, WhatsApp, push delivery or money is involved.
 
+## First login and permissions
+
+Choose Create with temporary password, enter name, email and role, and
+supply a unique 12–128 character password. Share it privately. The owner
+must use a different secret per employee. There is no cross-user password
+comparison. The web client derives a stable employee ID for creation retries.
+The employee signs in at staff/index.html, verifies the email and signs in
+again within five minutes of choosing a private password. The service rejects
+the original password, revokes sessions and requires fresh sign-in.
+On interrupted password replacement, wait two minutes and retry with the
+current password or use reset. The setup gate survives suspension and reset.
+
+Only an owner with MFA manages access. Admin and manager see read-only
+kitchen tickets. Admin and accountant see daily totals. Accountant has no
+kitchen board. These three roles cannot change tickets or retrieve contacts.
+Cook, display and cashier keep their existing duties. CMS menu editing is
+separate. History shows 25 summaries per page for an IST day, month or year
+using the orderId index. Manager summaries exclude money. History never
+includes customer contact details. No new direct database grants are needed.
+
+Run node tests/reads.cjs for synthetic request counts. Menu browsing uses
+one settings read and one menu listener at startup. Actual listener billing
+depends on updates and reconnects. Dashboard event queries fell from two
+at startup to zero. Each explicit request loads up to 100 events. Detailed
+totals reuse the loaded rows instead of issuing four further queries.
+Reload the page to refresh. This measures calls, not production billing.
+
 ## Before release
 
 Confirm the correct staff URL, hosting proxy for /orders, CORS and App Check
@@ -72,9 +99,9 @@ rollback separately. No cost or production readiness claim is implied.
 
 ## Local evidence
 
-14 backend tests passed with zero skipped, including a simulated lost Auth
+16 backend tests passed with zero skipped, including a simulated lost Auth
 creation reply, duplicate identity protection, access guards and rules tests.
-The browser used three sessions for owner, employee and customer. The cook
+The browser used four sessions for owner, employee and customer. The cook
 received the customer ticket and prepared it without seeing the submitted UTR.
 The owner saw it as unpaid and manually verified synthetic UPI before handover.
 Pause produced HTTP 403 and signed the employee out on the next check. Resume,

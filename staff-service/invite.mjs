@@ -1,3 +1,4 @@
+import { verifier } from "./setup.mjs";
 import { randomUUID } from "node:crypto";
 import { permitted } from "./access.mjs";
 
@@ -9,14 +10,17 @@ export async function invite(db, auth, user, b, now) {
     .toLowerCase();
   const name = String(b.name ?? "").trim();
   const phone = String(b.phone ?? "").trim();
+  const temporary = b.action === "createWithPassword";
   const empId = String(b.empId ?? "").trim();
   if (
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
     email.length > 254 ||
     !name ||
     name.length > 80 ||
-    !["cook", "cashier", "display"].includes(b.role) ||
-    !/^\+?[0-9]{7,15}$/.test(phone) ||
+    !["cook", "cashier", "display", "manager", "accountant", "admin"].includes(
+      b.role,
+    ) ||
+    (!temporary && !/^\+?[0-9]{7,15}$/.test(phone)) ||
     !/^[a-zA-Z0-9_-]{1,32}$/.test(empId)
   )
     throw Error("Invalid employee");
@@ -28,30 +32,44 @@ export async function invite(db, auth, user, b, now) {
     if (!user.email_verified || who?.role !== "owner" || !permitted(user, who))
       throw Error("Forbidden");
   }
-  const uid = await db.runTransaction(async (tx) => {
+  const check = temporary ? await verifier(b.password) : null;
+  const reservation = await db.runTransaction(async (tx) => {
     await guard(tx);
     const old = (await tx.get(key)).data();
     if (old) {
       if (Object.keys(profile).some((k) => profile[k] !== old[k]))
         throw Error("ID in use");
-      return old.uid;
+      if (Boolean(old.temporary) !== temporary)
+        throw Error("Different setup method");
+      return old;
     }
     const uid = randomUUID();
-    tx.create(key, { ...profile, uid });
-    return uid;
+    const entry = { ...profile, uid, temporary, check };
+    tx.create(key, entry);
+    return entry;
   });
+  const { uid } = reservation;
+  const status = temporary ? "setup" : "pending";
   const ref = db.doc("staff/" + uid);
   const previous = (await ref.get()).data();
   if (previous) {
-    if (previous.status !== "pending" || previous.email !== email)
+    if (previous.status !== status || previous.email !== email)
       throw Error("Already registered");
     return { uid, email };
   }
+  if (
+    temporary &&
+    (!reservation.check ||
+      (await verifier(b.password, reservation.check.salt)).hash !==
+        reservation.check.hash)
+  )
+    throw Error("Already reserved");
   try {
     await auth.createUser({
       uid,
       email,
       displayName: name,
+      ...(temporary ? { password: b.password } : {}),
       emailVerified: false,
     });
   } catch (err) {
@@ -69,21 +87,23 @@ export async function invite(db, auth, user, b, now) {
     await guard(tx);
     const prior = (await tx.get(ref)).data();
     if (prior) {
-      if (prior.status !== "pending" || prior.email !== email)
+      if (prior.status !== status || prior.email !== email)
         throw Error("Already registered");
     } else {
+      tx.update(key, { check: null });
       tx.create(ref, {
         ...profile,
         managed: true,
         active: false,
-        status: "pending",
+        status,
+        setupCheck: check,
         createdAt: now,
         revision: 0,
       });
       tx.create(db.collection("accessHistory").doc(), {
         actor: user.uid,
         target: uid,
-        action: "addStaff",
+        action: temporary ? "createWithPassword" : "addStaff",
         at: now,
       });
     }

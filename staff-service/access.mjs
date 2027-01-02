@@ -1,4 +1,4 @@
-const roles = ["cook", "cashier", "display"];
+const roles = ["cook", "cashier", "display", "manager", "accountant", "admin"];
 export function permitted(user, record) {
   return !!(
     record?.active === true &&
@@ -16,6 +16,12 @@ export async function requestAccess(db, user, now) {
   return db.runTransaction(async (tx) => {
     const current = (await tx.get(ref)).data();
     if (current) {
+      if (
+        current.managed &&
+        current.status === "setup" &&
+        current.email === user.email
+      )
+        return { status: "setup" };
       if (permitted(user, current))
         return { status: "active", role: current.role };
       if (
@@ -92,7 +98,10 @@ export async function manage(db, user, b, now) {
     }
     if (record.status === "deleted") throw Error("Removed");
     if (b.action === "resetPassword") {
-      if (!record.managed || !["pending", "active"].includes(record.status))
+      if (
+        !record.managed ||
+        !["pending", "active", "setup"].includes(record.status)
+      )
         throw Error("Restricted");
       tx.create(db.collection("accessHistory").doc(), {
         actor: user.uid,
@@ -108,21 +117,29 @@ export async function manage(db, user, b, now) {
       ["pending", "suspended"].includes(record.status) &&
       roles.includes(b.role)
     ) {
-      Object.assign(change, { role: b.role, status: "active", active: true });
+      Object.assign(change, {
+        role: b.role,
+        status: record.setupCheck ? "setup" : "active",
+        active: !record.setupCheck,
+      });
     } else if (
       b.action === "resume" &&
       record.status === "paused" &&
       roles.includes(record.role)
     ) {
-      Object.assign(change, { status: "active", active: true });
+      Object.assign(change, {
+        status: record.setupCheck ? "setup" : "active",
+        active: !record.setupCheck,
+      });
     } else if (
       b.action === "delete" ||
       (b.action === "pause" && record.status === "active") ||
       (b.action === "suspend" &&
-        ["pending", "active", "paused"].includes(record.status))
+        ["pending", "active", "paused", "setup"].includes(record.status))
     ) {
       Object.assign(change, {
         alert: null,
+        ...(b.action === "delete" ? { setupCheck: null } : {}),
         status:
           b.action === "delete"
             ? "deleted"

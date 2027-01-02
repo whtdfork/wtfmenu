@@ -10,7 +10,7 @@ import { setupImageModal } from "./components/modal.js";
 import { initFirebaseFileUpload, loadFirebaseFiles } from "./components/firebase-files.js";
 import { initMomentsMediaUpload, loadMomentsMedia } from "./components/moments-media.js";
 import { initMomentsMediaPicker } from "./components/moments-media-picker.js";
-import { doc, getDoc, setDoc, collection, getDocs, query, where, serverTimestamp, Timestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { doc, getDoc, setDoc, collection, getDocs, query, where, serverTimestamp, Timestamp, orderBy, limit, startAfter } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import "./moments.js";
 
 function setAdminLoader(show, message = "Loading...") {
@@ -89,6 +89,10 @@ function renderDashboard(settings, menuCount = 0, activeMomentCount = 0) {
     if (lastUpdatedEl) lastUpdatedEl.textContent = formatTimestamp(settings.lastUpdated);
 }
 
+const eventPages = [];
+function eventsSince(date) {
+    return eventPages.filter(row => !date || row.data().createdAt?.toMillis() >= date.getTime());
+}
 async function refreshDashboard() {
     const menuDoc = await getDoc(doc(db, "menu", "dynamic_cards"));
     const menuCount = menuDoc.exists() && Array.isArray(menuDoc.data()?.pages) ? menuDoc.data().pages.length : 0;
@@ -98,12 +102,26 @@ async function refreshDashboard() {
     const activeMomentCount = snapshot.size;
 
     renderDashboard(currentSiteSettings || {}, menuCount, activeMomentCount);
-    // load customerEvents stats
-    try {
-        await loadCustomerEventsStats();
-    } catch (e) {
-        console.error("// Admin Error: loadCustomerEventsStats failed", e);
-    }
+    const load = document.getElementById("loadEvents");
+    const progress = document.getElementById("eventProgress");
+    load.onclick = async () => {
+        if (load.disabled) return;
+        load.disabled = true;
+        try {
+            const cursor = eventPages.at(-1);
+            const page = await getDocs(query(collection(db, "customerEvents"),
+                orderBy("createdAt", "desc"), ...(cursor ? [startAfter(cursor)] : []), limit(100)));
+            eventPages.push(...page.docs);
+            await loadCustomerEventsStats();
+            if (detailedDiv.style.display !== 'none') await loadDetailedAnalytics();
+            document.getElementById("dashboardStats").style.display = "";
+            progress.textContent = eventPages.length + (page.size === 100 ? " newest events · partial totals" : " events · complete");
+            load.textContent = "Load 100 older events";
+            load.hidden = page.size < 100;
+        } catch {
+            progress.textContent = "Analytics unavailable. Try again.";
+        } finally { load.disabled = false; }
+    };
 
     // wire up detailed analytics button (lazy load)
     const showBtn = document.getElementById('showDetailedBtn');
@@ -152,14 +170,7 @@ async function loadDetailedAnalytics() {
 }
 
 async function fetchEventTotalsSince(sinceTimestamp) {
-    const eventsRef = collection(db, 'customerEvents');
-    let q;
-    if (sinceTimestamp) {
-        q = query(eventsRef, where('createdAt', '>=', sinceTimestamp));
-    } else {
-        q = query(eventsRef);
-    }
-    const snap = await getDocs(q);
+    const snap = eventsSince(sinceTimestamp?.toDate());
     const totals = { visitors: 0, pageViews: 0, sessions: new Set(), otherEvents: 0 };
     snap.forEach(docSnap => {
         const d = docSnap.data();
@@ -183,16 +194,8 @@ async function loadCustomerEventsStats() {
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
 
-    const eventsRef = collection(db, "customerEvents");
-
-    // fetch events since todayStart for today's stats
-    const todayQ = query(eventsRef, where("createdAt", ">=", Timestamp.fromDate(todayStart)), orderBy("createdAt", "desc"));
-    const todaySnap = await getDocs(todayQ);
-
-    // fetch events since monthStart for month stats
-    const monthQ = query(eventsRef, where("createdAt", ">=", Timestamp.fromDate(monthStart)), orderBy("createdAt", "desc"));
-    const monthSnap = await getDocs(monthQ);
-
+    const todaySnap = eventsSince(todayStart);
+    const monthSnap = eventsSince(monthStart);
     const totals = { visitors: 0, pageViews: 0, sessions: new Set(), byEvent: {}, byPage: {}, byDeviceType: {}, byOS: {}, byBrand: {}, byBrowser: {}, byScreen: {}, deviceHierarchy: { Phone: { total: 0, os: {} }, Computer: { total: 0, os: {} }, Other: { total: 0, os: {} } } };
     const recent = [];
 

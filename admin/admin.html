@@ -207,11 +207,13 @@
                     </div>
 
                     <!-- Analytics Panel -->
-                    <div id="dashboardStats" class="analytics-layout">
+                    <button type="button" id="loadEvents">Load menu analytics</button>
+                    <span role="status" id="eventProgress"></span>
+                    <div style="display:none" id="dashboardStats" class="analytics-layout">
                         <div class="admin-panel">
                             <div class="panel-heading">
-                                <h4>Realtime Menu Analytics</h4>
-                                <span class="panel-tag">Last 24 hours &amp; This Month</span>
+                                <h4>Menu analytics · loaded events</h4>
+                                <span class="panel-tag">Today &amp; This Month</span>
                             </div>
 
                             <div class="stat-trio">

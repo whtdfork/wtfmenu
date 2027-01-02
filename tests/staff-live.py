@@ -125,4 +125,45 @@ with sync_playwright() as p:
     assert 'addStaff' in owner.inner_text('article ol')
     assert 'delete' in owner.inner_text('article ol')
     print('Fresh login, permanent removal and retained history passed')
+    click(owner,'Create with temporary password')
+    for k,v in dict(name='Temporary Cook',email='temp@example.invalid',password='practice-only-123').items():
+        owner.fill('#fields [name='+k+']',v)
+    owner.click('#confirm')
+    owner.get_by_text('Account created.',exact=False).wait_for()
+    http=p.request.new_context()
+    def sign_in(password):
+        return http.post(auth+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key',data=dict(email='temp@example.invalid',password=password,returnSecureToken=True))
+    def direct(token,action):
+        return http.post('http://127.0.0.1:8191/staff',headers={'Authorization':'Bearer '+token,'X-Firebase-AppCheck':'fixture'},data={'action':action}).status
+    before=sign_in('practice-only-123').json()['idToken']
+    assert direct(before,'board')==403
+    assert direct(before,'finishSetup')==403
+    temp=page('/staff/index.html')
+    login(temp,'temp')
+    temp.click('#confirm')
+    temp.get_by_text('Open the verification link',exact=False).wait_for()
+    assert not temp.locator('#nav').is_visible()
+    codes=p.request.new_context().get(auth+'/emulator/v1/projects/demo-cafe/oobCodes').json()['oobCodes']
+    code=next(c['oobCode'] for c in codes if c['email']=='temp@example.invalid')
+    temp.evaluate("""async ([sdk,code])=>{
+        const {auth}=await import('/staff/firebase-config.js');
+        await (await import(sdk)).applyActionCode(auth,code);
+    }""",[sdk,code])
+    login(temp,'temp')
+    verified=sign_in('practice-only-123').json()['idToken']
+    assert direct(verified,'board')==403
+    assert direct(verified,'team')==403
+    for field in ['next','repeat']:
+        temp.fill('#fields [name='+field+']','new-private-456')
+    temp.click('#confirm')
+    temp.get_by_text('Password changed.',exact=False).wait_for()
+    temp.wait_for_timeout(1200)
+    assert direct(verified,'board')==403
+    assert not sign_in('practice-only-123').ok
+    assert direct(sign_in('new-private-456').json()['idToken'],'team')==403
+    temp.fill('[name=email]','temp@example.invalid')
+    temp.fill('[name=password]','new-private-456')
+    temp.click('#submitLogin')
+    temp.locator('#nav').wait_for()
+    print('Temporary login, verification, password change and new login passed')
     browser.close()

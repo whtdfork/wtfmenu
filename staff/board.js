@@ -202,7 +202,10 @@ async function api(action, fields = {}) {
   }
   if (
     !navigator.onLine ||
-    (cards.inert && !["board", "access", "report", "team"].includes(action))
+    (cards.inert &&
+      !["board", "archive", "finishSetup", "access", "report", "team"].includes(
+        action,
+      ))
   )
     throw Error();
   const response = await fetch(
@@ -275,7 +278,7 @@ function printTicket(o, kot) {
 }
 function render() {
   cards.replaceChildren();
-  const kitchen = ["cook", "display"].includes(board.role);
+  const kitchen = ["cook", "display", "manager", "admin"].includes(board.role);
   const orders = board.orders
     .filter(
       (o) =>
@@ -317,7 +320,9 @@ function render() {
         ),
       );
     if (!kitchen && !o.paid && o.pendingUtr)
-      card.append(el("strong","UPI pending verification · UTR " + o.pendingUtr));
+      card.append(
+        el("strong", "UPI pending verification · UTR " + o.pendingUtr),
+      );
     if (o.reason) card.append(el("p", "Kitchen · " + o.reason));
     if (o.paymentIssue)
       card.append(el("strong", "Payment declined · " + o.paymentIssue));
@@ -333,7 +338,7 @@ function render() {
     const buttons = el("div", "");
     card.append(buttons);
     cards.append(card);
-    if (board.role === "display") continue;
+    if (["display", "manager", "admin"].includes(board.role)) continue;
     async function change(action, payment, reason) {
       await api(action, { id: o.id, payment, reason });
       await refresh(true);
@@ -413,6 +418,35 @@ function render() {
     });
   }
 }
+async function archive(period = board.day, after) {
+  const response = await api("archive", { period, after });
+  if (view !== "history" || !board) return;
+  const panel = el("article", "");
+  const input = el("input", "");
+  input.value = period;
+  panel.append(
+    el("h3", "Order history · IST"),
+    el("p", "Year, month or day (YYYY, YYYY-MM or YYYY-MM-DD)"),
+    input,
+  );
+  control(panel, "Search", () => archive(input.value.trim()));
+  for (const o of response.orders)
+    panel.append(
+      el(
+        "p",
+        [
+          o.orderId,
+          o.status,
+          o.paise == null ? "" : money(o.paise),
+          o.paid ? "Paid" : "",
+        ].join(" "),
+      ),
+    );
+  if (!response.orders.length) panel.append(el("p", "No orders found."));
+  if (response.next)
+    control(panel, "Next 25", () => archive(period, response.next));
+  cards.replaceChildren(panel);
+}
 async function report() {
   const r = await api("report", { day: board.day });
   const sales = el("article", ""),
@@ -436,7 +470,7 @@ async function report() {
           (p.ref || ""),
       ),
     );
-  if (board.role === "cashier") return cards.replaceChildren(sales);
+  if (board.role !== "owner") return cards.replaceChildren(sales);
   stock.append(el("h2", "Stock counts"));
   const used = new Map();
   for (const i of r.usage) used.set(i.sku, (used.get(i.sku) || 0) + i.units);
@@ -496,7 +530,7 @@ async function report() {
 }
 async function renderTeam() {
   const team = await import("./team.js");
-  return team.renderTeam({cards, api, auth, control, ask, notice, el});
+  return team.renderTeam({ cards, api, auth, control, ask, notice, el });
 }
 async function refresh(force = false) {
   if (stopped) return;
@@ -521,13 +555,21 @@ async function refresh(force = false) {
       $("nav").hidden = false;
       $("history").hidden = ["display", "cook"].includes(board.role);
       $("team").hidden = board.role !== "owner";
-      $("report").hidden = !["owner", "cashier"].includes(board.role);
+      $("report").hidden = ![
+        "owner",
+        "cashier",
+        "admin",
+        "accountant",
+      ].includes(board.role);
       $("report").textContent =
-        board.role === "cashier" ? "Daily sales" : "Sales & stock";
-      if ($(view).hidden) view = "active";
+        board.role !== "owner" ? "Daily sales" : "Sales & stock";
+      $("active").hidden = board.role === "accountant";
+      if ($(view).hidden)
+        view = board.role === "accountant" ? "report" : "active";
       for (const k of ["active", "history", "report", "team"])
         $(k).setAttribute("aria-pressed", k === view);
       if (view === "team") await renderTeam();
+      else if (view === "history") await archive();
       else if (view === "report") await report();
       else render();
       if (fresh) {
@@ -598,7 +640,7 @@ async function start() {
   notice(
     owner
       ? "Owner access requires an authenticator code."
-      : "Use your staff invitation to set your password before signing in.",
+      : "Use your temporary password or set a password from your invitation.",
   );
   control($("nav"), "Change password", async () => {
     const values = await ask(
@@ -654,9 +696,17 @@ async function start() {
         );
       }
       if (!auth.currentUser.emailVerified) {
-        if (await ask("Email verification required", [], "Resend verification"))
+        if (
+          await ask(
+            "Email verification required",
+            [],
+            "Send verification email",
+          )
+        )
           await sdk.sendEmailVerification(auth.currentUser);
-        notice("Verify your email before requesting access.");
+        notice(
+          "Open the verification link, then sign in again to finish setup.",
+        );
         return;
       }
       await enter();
@@ -678,6 +728,31 @@ async function start() {
       return;
     }
     const access = await api("access");
+    if (access.status === "setup") {
+      const values = await ask(
+        "Choose a private password",
+        [
+          ["next", "New password (12+ characters)", "password"],
+          ["repeat", "Repeat password", "password"],
+        ],
+        "Change password",
+      );
+      if (
+        !values ||
+        values.next !== values.repeat ||
+        values.next === form.password.value
+      )
+        return notice(
+          "Use a different password and enter it twice. Sign in again.",
+        );
+      try {
+        await api("finishSetup", { password: values.next });
+        notice("Password changed. Sign in with your new password.");
+      } catch {
+        notice("Setup incomplete. Sign in again or use Reset password.");
+      }
+      return;
+    }
     if (access.status === "enroll") {
       const factor = sdk.multiFactor(auth.currentUser);
       if (factor.enrolledFactors.length)

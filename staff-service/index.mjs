@@ -1,3 +1,4 @@
+import { finishSetup } from "./setup.mjs";
 import { invite } from "./invite.mjs";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { getMessaging } from "firebase-admin/messaging";
@@ -67,6 +68,12 @@ export async function handleRequest(req, res) {
       !(user.auth_time >= Date.now() / 1000 - 43200)
     )
       return res.sendStatus(403);
+    if (req.body.action === "finishSetup") {
+      await limit(db, "setup:" + user.uid, 8, now);
+      return res.json(
+        await finishSetup(db, getAuth(), user, req.body.password, now),
+      );
+    }
     if (req.body.action === "access") {
       await limit(db, "access:" + user.uid, 20, now);
       return res.json(await requestAccess(db, user, now));
@@ -87,6 +94,7 @@ export async function handleRequest(req, res) {
     }
     if (
       [
+        "createWithPassword",
         "addStaff",
         "resetPassword",
         "history",
@@ -100,9 +108,11 @@ export async function handleRequest(req, res) {
     ) {
       if (staff.role !== "owner") return res.sendStatus(403);
       const b = req.body;
-      if (["addStaff", "resetPassword"].includes(b.action))
+      if (
+        ["createWithPassword", "addStaff", "resetPassword"].includes(b.action)
+      )
         await limit(db, "invite:" + user.uid, 30, now);
-      if (b.action === "addStaff")
+      if (["createWithPassword", "addStaff"].includes(b.action))
         return res.json(await invite(db, getAuth(), user, b, now));
       const { revoke, ...result } = await manage(db, user, b, now);
       if (revoke) {

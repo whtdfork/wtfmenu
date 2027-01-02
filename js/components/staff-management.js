@@ -55,6 +55,7 @@ async function openStaff() {
     await user.reload();
     ensure();
     if (!user.emailVerified) {
+      window.addEventListener("focus",()=>{if(current())openStaff();},{once:true});
       notice("Verify your Kitchen Studio email, then refresh access. Only restaurant owners can manage staff.");
       control(cards, "Send verification email", async () => {
         await sdk.sendEmailVerification(user);
@@ -108,7 +109,7 @@ async function openStaff() {
         if (status.role !== "owner" || status.status !== "active") throw Error();
       } catch { lock("Access check failed. Refresh access to reconnect."); }
     },30000);
-  } catch { lock("Staff service unavailable. Your Kitchen Studio session is still active."); }
+  } catch { lock(user.emailVerified ? "Email verified. Staff service unavailable. No need to resend verification. Your Kitchen Studio session is still active." : "Verification check unavailable. Refresh access to try again."); }
 }
 $("refresh").onclick = openStaff;
 document.addEventListener("studio-tab", openStaff);

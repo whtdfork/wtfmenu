@@ -46,14 +46,62 @@ export async function submit(db, body, items, now) {
 }
 export async function staffOperation(db, staff, b, now) {
   const { uid, role } = staff;
-  requireValid(["cook", "cashier", "owner", "display"].includes(role));
+  requireValid(
+    [
+      "cook",
+      "cashier",
+      "owner",
+      "display",
+      "manager",
+      "admin",
+      "accountant",
+    ].includes(role),
+  );
   const day = businessDate(now);
-  const kitchen = ["cook", "display"].includes(role);
+  const kitchen = ["cook", "display", "manager", "admin"].includes(role);
+  if (["accountant", "manager", "admin"].includes(role))
+    requireValid(["board", "report", "archive"].includes(b.action));
+  if (b.action === "archive") {
+    requireValid(
+      ["owner", "manager", "accountant", "admin", "cashier"].includes(role),
+    );
+    requireValid(
+      typeof b.period === "string" &&
+        /^20[0-9]{2}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$/.test(
+          b.period,
+        ),
+    );
+    const prefix = "WDF-" + b.period.replaceAll("-", "");
+    if (b.after)
+      requireValid(
+        typeof b.after === "string" &&
+          b.after.startsWith(prefix) &&
+          /^WDF-[0-9]{8}-[0-9]+$/.test(b.after),
+      );
+    let query = db
+      .collection("orders")
+      .orderBy("orderId", "desc")
+      .endAt(prefix);
+    query = b.after ? query.startAfter(b.after) : query.startAt(prefix + "~");
+    const rows = data(await query.limit(26).get());
+    return {
+      orders: rows
+        .slice(0, 25)
+        .map(({ orderId, status, paid, paise, createdAt }) => ({
+          orderId,
+          status,
+          createdAt,
+          ...(role === "manager" ? {} : { paid, paise }),
+        })),
+      next: rows.length > 25 ? rows[24].orderId : null,
+    };
+  }
   if (b.action === "board") {
     const version =
       (await db.doc("config/activity").get()).data()?.version || "start";
     if (b.version === version && b.day === day && b.role === role)
       return { unchanged: true };
+    if (role === "accountant") return { version, role, day, orders: [] };
     if (kitchen)
       return {
         version,
@@ -95,7 +143,8 @@ export async function staffOperation(db, staff, b, now) {
   }
   if (b.action === "report") {
     requireValid(
-      (role === "owner" || (role === "cashier" && b.day === day)) &&
+      (["owner", "admin", "accountant"].includes(role) ||
+        (role === "cashier" && b.day === day)) &&
         /^\d{4}-\d{2}-\d{2}$/.test(b.day),
     );
     const payments = data(
@@ -104,6 +153,7 @@ export async function staffOperation(db, staff, b, now) {
     const totals = { cash: 0, upi: 0 };
     for (const p of payments) totals[p.method] += p.paise;
     if (role === "cashier") return { payments, totals };
+    if (role !== "owner") return { payments: [], totals };
     const usage = data(
       await db.collectionGroup("ingredients").where("day", "==", b.day).get(),
     );
