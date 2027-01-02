@@ -99,8 +99,9 @@ async function openStaff() {
       const token = await user.getIdToken();
       const check = await config.getAppCheckToken();
       ensure();
-      if (!token || !check || !settings.staffEndpoint) throw Error("Unavailable");
-      const response = await fetch(settings.staffEndpoint, {
+      const endpoint = action === "access" ? settings.staffAccessEndpoint || settings.staffEndpoint : settings.staffEndpoint;
+      if (!token || !check || !endpoint) throw Error("Unavailable");
+      const response = await fetch(endpoint, {
         method: "POST", redirect: "error", cache: "no-store",
         headers: {Authorization: "Bearer " + token, "Content-Type": "application/json", "X-Firebase-AppCheck": check},
         body: JSON.stringify({action, ...fields}), signal: AbortSignal.timeout(12000)
@@ -118,6 +119,7 @@ async function openStaff() {
       return;
     }
     if (access.role !== "owner" || access.status !== "active") return lock("This account does not have restaurant owner access.");
+    if (!settings.staffEndpoint) return lock("Owner access verified. Employee changes are paused for security checks.");
     await renderTeam({auth, cards, control, notice, api, el, ask});
     control(cards, "Open order board", () => location.assign("../staff/index.html"));
     notice("Owner access verified.");

@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../css/design-system.css">
-    <link rel="stylesheet" href="../css/login.css">
+    <link rel="stylesheet" href="../css/login.css?v=5">
 </head>
 <body class="paper-bg">
     <div class="login-shell">
@@ -49,7 +49,8 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="password">Password</label>
+                    <div class="password-label"><label for="password">Password</label>
+                    <button type="button" class="recovery-link" id="reset">Forgot password?</button></div>
                     <div class="password-field">
                         <input type="password" id="password" placeholder="Enter your password" required autocomplete="current-password">
                         <button type="button" class="toggle-password" id="togglePasswordBtn" aria-label="Show password">
@@ -63,7 +64,15 @@
                 <button type="submit" disabled id="loginBtn" class="btn btn-primary login-submit">Sign in</button>
             </form>
 
-            <button type="button" id="reset">Reset password</button>
+            <form id="recovery" hidden>
+                <div class="form-group">
+                    <label for="resetEmail">Account email</label>
+                    <input type="email" id="resetEmail" required autocomplete="email" placeholder="Your work email">
+                </div>
+                <p id="resetStatus" role="status" hidden></p>
+                <button type="submit" class="btn btn-primary login-submit" id="sendReset">Send reset link</button>
+                <button type="button" class="recovery-link" id="back">← Back to sign in</button>
+            </form>
             <div class="login-footer-links">
                 <a href="../index.html">← Digital Menu</a>
                 <a href="../home.html">Home Page →</a>
@@ -85,7 +94,7 @@
     </script>
 
     <!-- Firebase Auth logic script -->
-    <script type="module" src="../js/login.js"></script>
+    <script type="module" src="../js/login.js?v=5"></script>
 
 </body>
 </html>

@@ -619,6 +619,11 @@ async function start() {
     location.replace("../admin/login.html");
     return;
   }
+  if (!settings.staffEndpoint && !settings.endpoint) {
+    sessionStorage.setItem("wdfLoginNotice","Staff access is being validated. Please try again later.");
+    await logout();
+    return;
+  }
   control($("nav"), "Change password", async () => {
     const values = await ask(
       "Change password",

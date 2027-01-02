@@ -38,18 +38,60 @@ async function route() {
     return;
   }
   const studio = await studioSession(user);
-  if (auth.currentUser !== user) return ready();
+  if (auth.currentUser?.uid !== user.uid) return ready();
   location.replace(studio ? "admin.html" : "../staff/index.html");
 }
-$("reset").onclick = async () => {
-  if (!$("email").reportValidity()) return;
+const recovery = $("recovery"),
+  statusLine = $("resetStatus");
+const heading = document.querySelector(".login-header h2"),
+  sub = document.querySelector(".login-header p:last-child");
+const original = [heading.textContent, sub.textContent];
+function mode(reset) {
+  form.hidden = reset;
+  recovery.hidden = !reset;
+  $("password").value = "";
+  $("password").type = "password";
+  $("togglePasswordBtn").setAttribute("aria-label", "Show password");
+  heading.textContent = reset ? "Reset your password" : original[0];
+  sub.textContent = reset
+    ? "Enter your work email to receive a secure reset link."
+    : original[1];
+  statusLine.hidden = true;
+  $("errorMessage").style.display = "none";
+  if (reset) {
+    $("resetEmail").value = $("email").value;
+    $("resetEmail").focus();
+  } else {
+    $("email").value = $("resetEmail").value;
+    $("email").focus();
+  }
+}
+$("reset").onclick = () => mode(true);
+$("back").onclick = () => mode(false);
+recovery.onsubmit = async (e) => {
+  e.preventDefault();
+  const send = $("sendReset");
+  if (send.disabled) return;
+  send.disabled = true;
+  send.textContent = "Sending…";
+  statusLine.hidden = true;
   try {
-    await sdk.sendPasswordResetEmail(auth, $("email").value.trim());
-    message(
-      "If this account is eligible, check your inbox for reset instructions.",
-    );
-  } catch {
-    message("Password reset unavailable. Try again later.");
+    await sdk.sendPasswordResetEmail(auth, $("resetEmail").value.trim(), {
+      url: new URL("login.html", location.href).href,
+    });
+    statusLine.textContent =
+      "If this email has an account, check your inbox and spam folder for the link.";
+    statusLine.className = "success";
+  } catch (error) {
+    statusLine.className = "failure";
+    statusLine.textContent =
+      error.code === "auth/too-many-requests"
+        ? "Too many requests. Wait a few minutes before retrying."
+        : "Could not request the link. Check your connection and try again.";
+  } finally {
+    send.disabled = false;
+    send.textContent = "Send reset link";
+    statusLine.hidden = false;
   }
 };
 async function start() {
@@ -86,14 +128,25 @@ async function start() {
     } catch (error) {
       await sdk.signOut(auth);
       message(
-        error.code === "auth/too-many-requests"
-          ? "Too many attempts. Please wait before retrying."
-          : "Sign-in failed. Check your email, password and authenticator or try again later.",
+        error.code === "auth/invalid-credential" ||
+          error.code === "auth/wrong-password"
+          ? "Email or password incorrect. Try again or select Forgot password."
+          : error.code === "auth/network-request-failed"
+            ? "Cannot reach Firebase. Check your connection."
+            : error.code === "auth/too-many-requests"
+              ? "Too many attempts. Please wait before retrying."
+              : "Sign-in failed. Check your email, password and authenticator or try again later.",
       );
       ready();
     }
   };
-  await route();
+  try {
+    await route();
+  } catch {
+    await sdk.signOut(auth);
+    ready();
+    message("Your session expired. Please sign in again.");
+  }
 }
 start().catch(() => {
   message("Could not confirm your session. Refresh to retry.");
